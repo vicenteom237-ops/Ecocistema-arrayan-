@@ -1,0 +1,1132 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Escáner OBD2</title>
+<style>
+  :root {
+    --bg: #0f1216; --panel: #171b21; --panel2: #1e232b; --line: #2a313b;
+    --text: #e6e9ee; --muted: #8b95a3; --accent: #3ea6ff; --ok: #34c77b;
+    --warn: #f2b33d; --bad: #ef5b5b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  button, select, input { font: inherit; color: inherit; }
+  button {
+    background: var(--panel2); border: 1px solid var(--line); border-radius: 8px;
+    padding: 8px 14px; cursor: pointer;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #04121f; font-weight: 600; }
+  button.danger { background: transparent; border-color: var(--bad); color: var(--bad); }
+  select, input[type=text] { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+
+  header {
+    display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
+    padding: 14px 22px; border-bottom: 1px solid var(--line); background: var(--panel);
+  }
+  .brand { display: flex; gap: 12px; align-items: center; }
+  .brand h1 { margin: 0; font-size: 18px; }
+  .brand .sub { color: var(--muted); font-size: 12px; }
+  .conn { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .pill { padding: 5px 11px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); white-space: nowrap; }
+  .pill.off { color: var(--muted); }
+  .pill.busy { color: var(--warn); border-color: var(--warn); }
+  .pill.on { color: var(--ok); border-color: var(--ok); }
+  .pill.err { color: var(--bad); border-color: var(--bad); }
+
+  .banner { margin: 14px 22px 0; padding: 12px 14px; border-radius: 8px; border: 1px solid var(--warn); color: var(--warn); background: #2a2210; }
+  .banner.err { border-color: var(--bad); color: #ffb3b3; background: #2a1414; }
+
+  nav.tabs { display: flex; gap: 4px; padding: 12px 22px 0; border-bottom: 1px solid var(--line); }
+  nav.tabs button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 10px 14px; color: var(--muted); }
+  nav.tabs button.active { color: var(--text); border-bottom-color: var(--accent); }
+  main { padding: 20px 22px 40px; max-width: 1280px; margin: 0 auto; }
+  section[hidden] { display: none; }
+
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 16px; }
+  .toolbar .spacer { flex: 1; }
+  .muted { color: var(--muted); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .card h3 { margin: 0 0 10px; font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+
+  .gauges { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-bottom: 16px; }
+  .gauge { text-align: center; }
+  .gauge svg { width: 100%; max-width: 280px; height: auto; }
+  .gauge .val { font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: -78px; }
+  .gauge .unit { color: var(--muted); margin-bottom: 28px; }
+
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .tile .name { color: var(--muted); font-size: 12px; }
+  .tile .v { font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .tile .v small { font-size: 13px; color: var(--muted); font-weight: 400; margin-left: 4px; }
+  .tile canvas { width: 100%; height: 34px; display: block; margin-top: 4px; }
+  .tile.na { opacity: .4; }
+
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  td.code { font-family: ui-monospace, Consolas, monospace; font-weight: 700; font-size: 15px; white-space: nowrap; }
+  .tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; border: 1px solid; white-space: nowrap; }
+  .tag.stored { color: var(--bad); border-color: var(--bad); }
+  .tag.pending { color: var(--warn); border-color: var(--warn); }
+  .tag.perm { color: #c792ea; border-color: #c792ea; }
+  .tag.ok { color: var(--ok); border-color: var(--ok); }
+  .tag.inc { color: var(--warn); border-color: var(--warn); }
+  .tag.na { color: var(--muted); border-color: var(--line); }
+
+  .mil { display: flex; align-items: center; gap: 14px; }
+  .mil .lamp { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--panel2); border: 1px solid var(--line); }
+  .mil.on .lamp { background: #3a2a07; border-color: var(--warn); box-shadow: 0 0 18px #f2b33d55; }
+  .mil.on .lamp svg { fill: var(--warn); }
+  .mil .lamp svg { fill: var(--muted); }
+  .kv { display: grid; grid-template-columns: 160px 1fr; gap: 6px 12px; }
+  .kv div:nth-child(odd) { color: var(--muted); }
+  .kv div:nth-child(even) { font-variant-numeric: tabular-nums; word-break: break-all; }
+
+  #console { height: 420px; overflow: auto; background: #0b0d10; border: 1px solid var(--line); border-radius: 10px; padding: 12px; font: 12.5px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; }
+  #console .tx { color: var(--accent); }
+  #console .rx { color: var(--text); }
+  #console .info { color: var(--muted); }
+  #console .err { color: var(--bad); }
+  .empty { padding: 26px; text-align: center; color: var(--muted); }
+  a { color: var(--accent); }
+  .help ol { margin: 6px 0 0; padding-left: 20px; }
+  .help li { margin-bottom: 4px; }
+  #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--panel2); border: 1px solid var(--line); padding: 10px 16px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#3ea6ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M3 13l2-6a2 2 0 0 1 2-1.4h10A2 2 0 0 1 19 7l2 6v4a1 1 0 0 1-1 1h-1.5M3 13v4a1 1 0 0 0 1 1h1.5M3 13h18"/><circle cx="7.5" cy="17.5" r="1.8"/><circle cx="16.5" cy="17.5" r="1.8"/></svg>
+    <div>
+      <h1>Escáner OBD2</h1>
+      <div class="sub">Adaptador ELM327 por USB · Chrome / Edge</div>
+    </div>
+  </div>
+  <div class="conn">
+    <select id="baud" title="Velocidad del puerto serie">
+      <option value="auto">Baudios: automático</option>
+      <option value="38400">38400</option>
+      <option value="9600">9600</option>
+      <option value="115200">115200</option>
+      <option value="230400">230400</option>
+      <option value="500000">500000</option>
+    </select>
+    <button id="btnConnect" class="primary">Conectar adaptador</button>
+    <button id="btnDemo">Modo demo</button>
+    <button id="btnDisconnect" hidden>Desconectar</button>
+    <span id="status" class="pill off">Desconectado</span>
+  </div>
+</header>
+
+<div id="noSerial" class="banner" hidden>
+  Este navegador no soporta <b>Web Serial</b>. Abre esta página con <b>Google Chrome</b> o <b>Microsoft Edge</b> en el computador.
+  Igual puedes probar el <b>Modo demo</b>.
+</div>
+<div id="errBanner" class="banner err" hidden></div>
+
+<nav class="tabs">
+  <button data-tab="panel" class="active">Datos en vivo</button>
+  <button data-tab="dtc">Códigos de falla</button>
+  <button data-tab="vehicle">Vehículo</button>
+  <button data-tab="console">Consola</button>
+  <button data-tab="help">Ayuda</button>
+</nav>
+
+<main>
+  <!-- DATOS EN VIVO -->
+  <section id="tab-panel">
+    <div class="toolbar">
+      <button id="btnLive" class="primary" disabled>Iniciar lectura</button>
+      <button id="btnRec" disabled>Grabar</button>
+      <button id="btnCsv" disabled>Exportar CSV</button>
+      <span id="recInfo" class="muted"></span>
+      <span class="spacer"></span>
+      <span id="rate" class="muted"></span>
+    </div>
+    <div class="gauges">
+      <div class="card gauge"><h3>Revoluciones</h3><svg viewBox="0 0 200 150" id="gRpm"></svg><div class="val" id="vRpm">—</div><div class="unit">rpm</div></div>
+      <div class="card gauge"><h3>Velocidad</h3><svg viewBox="0 0 200 150" id="gSpd"></svg><div class="val" id="vSpd">—</div><div class="unit">km/h</div></div>
+    </div>
+    <div class="tiles" id="tiles"></div>
+  </section>
+
+  <!-- CODIGOS DE FALLA -->
+  <section id="tab-dtc" hidden>
+    <div class="toolbar">
+      <button id="btnReadDtc" class="primary" disabled>Leer códigos</button>
+      <button id="btnClearDtc" class="danger" disabled>Borrar códigos</button>
+      <span class="spacer"></span>
+      <span id="dtcTime" class="muted"></span>
+    </div>
+    <div class="grid2" style="margin-bottom:16px">
+      <div class="card">
+        <h3>Luz de motor (Check Engine)</h3>
+        <div class="mil" id="mil">
+          <div class="lamp"><svg width="26" height="26" viewBox="0 0 24 24"><path d="M4 9h2V7h4V5h4v2h2l2 2h2v6h-2l-2 3H8l-2-2H4v-2H2v-3h2z"/></svg></div>
+          <div><div id="milText" style="font-size:16px;font-weight:600">Sin leer</div><div id="milSub" class="muted"></div></div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Qué significa cada tipo</h3>
+        <div class="muted" style="font-size:13px">
+          <span class="tag stored">Confirmado</span> falla activa que enciende la luz.<br>
+          <span class="tag pending">Pendiente</span> detectada una vez; se confirma si se repite.<br>
+          <span class="tag perm">Permanente</span> no se borra con el escáner; desaparece cuando la ECU verifica la reparación.
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Códigos encontrados</h3>
+      <div id="dtcList"><div class="empty">Conecta el adaptador y presiona “Leer códigos”.</div></div>
+    </div>
+  </section>
+
+  <!-- VEHICULO -->
+  <section id="tab-vehicle" hidden>
+    <div class="toolbar">
+      <button id="btnRefreshInfo" class="primary" disabled>Actualizar información</button>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <h3>Información</h3>
+        <div class="kv" id="info">
+          <div>VIN</div><div id="iVin">—</div>
+          <div>Protocolo</div><div id="iProto">—</div>
+          <div>Adaptador</div><div id="iElm">—</div>
+          <div>Puerto</div><div id="iBaud">—</div>
+          <div>Voltaje batería</div><div id="iVolt">—</div>
+          <div>Tipo de motor</div><div id="iIgn">—</div>
+          <div>PIDs soportados</div><div id="iPids">—</div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Monitores de preparación (revisión técnica)</h3>
+        <div id="readiness"><div class="empty">Sin datos.</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CONSOLA -->
+  <section id="tab-console" hidden>
+    <div class="toolbar">
+      <input type="text" id="cmdInput" placeholder="Comando (ej: ATRV, 010C, 0902)" style="width:280px" disabled>
+      <button id="btnSend" disabled>Enviar</button>
+      <label class="muted"><input type="checkbox" id="logLive"> Mostrar tráfico de la lectura en vivo</label>
+      <span class="spacer"></span>
+      <button id="btnClearLog">Limpiar</button>
+    </div>
+    <div id="console"></div>
+  </section>
+
+  <!-- AYUDA -->
+  <section id="tab-help" hidden>
+    <div class="grid2 help">
+      <div class="card">
+        <h3>Cómo conectar (Windows)</h3>
+        <ol>
+          <li>Conecta el ELM327 USB al computador. Si Windows no lo reconoce, instala el driver del chip del adaptador (normalmente <b>CH340</b> o <b>FTDI</b>). En el Administrador de dispositivos debe aparecer como <i>Puerto COM</i>.</li>
+          <li>Enchufa el adaptador al conector OBD2 del vehículo (bajo el volante).</li>
+          <li>Pon la llave en <b>ON</b> o enciende el motor.</li>
+          <li>Presiona <b>Conectar adaptador</b> y elige el puerto COM del ELM327.</li>
+          <li>Si falla, prueba otra velocidad en el selector de baudios (38400 es la más común).</li>
+        </ol>
+      </div>
+      <div class="card">
+        <h3>Recomendaciones</h3>
+        <ol>
+          <li>Borra los códigos solo <b>después de reparar</b> la falla. Al borrarlos se reinician los monitores, y el auto puede no pasar la revisión técnica hasta completar algunos ciclos de manejo.</li>
+          <li>Los adaptadores clon “v2.1” muy baratos a veces fallan con algunos comandos. Los de chip PIC18F25K80 (“v1.5”) suelen funcionar mejor.</li>
+          <li>OBD2 genérico lee motor y emisiones. ABS, airbag y otros módulos usan protocolos del fabricante.</li>
+          <li>La lectura en vivo no es para mirarla mientras manejas: que otra persona la vigile o graba y revisa después.</li>
+        </ol>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="toast"></div>
+
+<script>
+'use strict';
+/* =========================================================================
+   Utilidades
+   ========================================================================= */
+const $ = (s) => document.querySelector(s);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const hex2 = (n) => n.toString(16).toUpperCase().padStart(2, '0');
+const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function toast(msg, ms = 3500) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms);
+}
+
+/* =========================================================================
+   Consola / registro
+   ========================================================================= */
+const consoleEl = $('#console');
+function log(text, cls = 'info') {
+  const line = document.createElement('div');
+  line.className = cls;
+  line.textContent = text;
+  consoleEl.appendChild(line);
+  while (consoleEl.childElementCount > 800) consoleEl.firstChild.remove();
+  consoleEl.scrollTop = consoleEl.scrollHeight;
+}
+
+/* =========================================================================
+   Transporte serie (Web Serial) para ELM327 USB
+   ========================================================================= */
+class SerialTransport {
+  constructor(port) { this.port = port; this.buf = ''; this.waiter = null; this.lock = Promise.resolve(); }
+
+  async open(baudRate) {
+    await this.port.open({ baudRate, dataBits: 8, stopBits: 1, parity: 'none', bufferSize: 4096 });
+    this.keep = true;
+    this.loop = this.readLoop();
+  }
+
+  async readLoop() {
+    const dec = new TextDecoder();
+    while (this.keep && this.port.readable) {
+      this.reader = this.port.readable.getReader();
+      try {
+        for (;;) {
+          const { value, done } = await this.reader.read();
+          if (done) break;
+          this.buf += dec.decode(value, { stream: true });
+          if (this.waiter && this.buf.includes('>')) this.waiter();
+        }
+      } catch (e) {
+        if (this.keep) console.warn('Error de lectura serie:', e);
+      } finally {
+        this.reader.releaseLock();
+      }
+    }
+  }
+
+  async close() {
+    this.keep = false;
+    try { await this.reader?.cancel(); } catch {}
+    try { await this.loop; } catch {}
+    try { await this.port.close(); } catch {}
+  }
+
+  /** Envía un comando y espera el prompt '>' del ELM327. Los comandos van en cola. */
+  send(cmd, timeout = 4000) {
+    const run = () => this._send(cmd, timeout);
+    const p = this.lock.then(run, run);
+    this.lock = p.catch(() => {});
+    return p;
+  }
+
+  async _send(cmd, timeout) {
+    this.buf = '';
+    const w = this.port.writable.getWriter();
+    try { await w.write(new TextEncoder().encode(cmd + '\r')); } finally { w.releaseLock(); }
+    await new Promise((resolve, reject) => {
+      const t = setTimeout(() => { this.waiter = null; reject(new Error('Sin respuesta del adaptador (' + cmd + ')')); }, timeout);
+      this.waiter = () => { clearTimeout(t); this.waiter = null; resolve(); };
+      if (this.buf.includes('>')) this.waiter();
+    });
+    const out = this.buf.split('>')[0];
+    this.buf = '';
+    return out;
+  }
+}
+
+/* =========================================================================
+   Simulador (modo demo) que responde como un ELM327 real en CAN 11/500
+   ========================================================================= */
+class DemoTransport {
+  constructor() {
+    this.t0 = performance.now();
+    this.stored = ['0301', '0420'];  // P0301, P0420
+    this.pending = ['0171'];         // P0171
+    this.supported = new Set([0x01, 0x04, 0x05, 0x06, 0x07, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x1C, 0x1F, 0x21, 0x2F, 0x33, 0x42, 0x46, 0x5C]);
+    this.vin = '1HGCM82633A004352';
+  }
+  async open() {}
+  async close() {}
+
+  bitmap(base) {
+    let bits = 0;
+    for (let i = 1; i <= 32; i++) if (this.supported.has(base + i) || (i === 32 && [...this.supported].some((p) => p > base + 32))) bits |= 1 << (32 - i);
+    return '41' + hex2(base) + (bits >>> 0).toString(16).toUpperCase().padStart(8, '0');
+  }
+
+  state() {
+    const s = (performance.now() - this.t0) / 1000;
+    const throttle = Math.max(0, Math.min(100, 18 + 30 * Math.sin(s / 3) + 12 * Math.sin(s * 1.7)));
+    const speed = Math.max(0, 55 + 40 * Math.sin(s / 9));
+    const rpm = 850 + throttle * 28 + speed * 12;
+    return { s, throttle, speed, rpm, load: 20 + throttle * 0.6, coolant: Math.min(90, 60 + s * 0.6), iat: 28 + Math.sin(s / 20) * 3, maf: rpm / 180 + throttle / 6 };
+  }
+
+  pidBytes(pid) {
+    const st = this.state();
+    const b1 = (v) => [Math.round(Math.max(0, Math.min(255, v)))];
+    const b2 = (v) => { v = Math.round(Math.max(0, Math.min(65535, v))); return [v >> 8, v & 255]; };
+    switch (pid) {
+      case 0x01: return this.stored.length ? [0x80 | this.stored.length, 0x07, 0x65, 0x04] : [0x00, 0x07, 0x65, 0x24];
+      case 0x04: return b1(st.load * 2.55);
+      case 0x05: return b1(st.coolant + 40);
+      case 0x06: return b1(128 + (Math.sin(st.s * 2) * 6) * 1.28);
+      case 0x07: return b1(128 + 7.8 * 1.28);
+      case 0x0B: return b1(30 + st.throttle * 0.7);
+      case 0x0C: return b2(st.rpm * 4);
+      case 0x0D: return b1(st.speed);
+      case 0x0E: return b1((12 + st.throttle / 10 + 64) * 2);
+      case 0x0F: return b1(st.iat + 40);
+      case 0x10: return b2(st.maf * 100);
+      case 0x11: return b1(st.throttle * 2.55);
+      case 0x1C: return [0x06];
+      case 0x1F: return b2(st.s + 120);
+      case 0x21: return this.stored.length ? b2(152) : b2(0);
+      case 0x2F: return b1(62 * 2.55);
+      case 0x33: return b1(95);
+      case 0x42: return b2(14150 + Math.sin(st.s) * 80);
+      case 0x46: return b1(22 + 40);
+      case 0x5C: return b1(Math.min(98, 55 + st.s * 0.5) + 40);
+    }
+    return null;
+  }
+
+  dtcResp(mode, list) {
+    return hex2(mode + 0x40) + hex2(list.length) + list.join('');
+  }
+
+  async send(raw) {
+    await sleep(25 + Math.random() * 25);
+    const cmd = raw.toUpperCase().replace(/\s+/g, '');
+    let r;
+    if (cmd === 'ATZ' || cmd === 'ATI' || cmd === 'ATWS') r = 'ELM327 v1.5 (DEMO)';
+    else if (cmd === 'ATDPN') r = 'A6';
+    else if (cmd === 'ATDP') r = 'AUTO, ISO 15765-4 (CAN 11/500)';
+    else if (cmd === 'ATRV') r = (14.1 + Math.random() * 0.2).toFixed(1) + 'V';
+    else if (cmd.startsWith('AT')) r = 'OK';
+    else if (cmd === '03') r = this.dtcResp(0x03, this.stored);
+    else if (cmd === '07') r = this.dtcResp(0x07, this.pending);
+    else if (cmd === '0A') r = this.dtcResp(0x0A, []);
+    else if (cmd === '04') { this.stored = []; this.pending = []; r = '44'; }
+    else if (cmd === '0902') {
+      const v = [...this.vin].map((c) => hex2(c.charCodeAt(0))).join('');
+      r = ['014', '0:490201' + v.slice(0, 6), '1:' + v.slice(6, 20), '2:' + v.slice(20, 34)].join('\r');
+    } else if (/^01[0-9A-F]{2}$/.test(cmd)) {
+      const pid = parseInt(cmd.slice(2), 16);
+      if (pid % 0x20 === 0) r = this.bitmap(pid);
+      else {
+        const b = this.supported.has(pid) ? this.pidBytes(pid) : null;
+        r = b ? '41' + hex2(pid) + b.map(hex2).join('') : 'NO DATA';
+      }
+    } else r = '?';
+    return r + '\r\r';
+  }
+}
+
+/* =========================================================================
+   Decodificación de respuestas OBD2
+   ========================================================================= */
+const ELM_ERRORS = ['NODATA', 'UNABLETOCONNECT', 'CANERROR', 'BUSERROR', 'BUSBUSY', 'FBERROR', 'DATAERROR', 'STOPPED', 'ERROR', '?', 'ACTALERT', 'LVRESET', 'BUFFERFULL'];
+
+/** Convierte el texto del ELM327 en una lista de mensajes (arreglos de bytes). Soporta multi-trama CAN. */
+function parseResponse(raw) {
+  const lines = raw.split(/[\r\n]+/).map((l) => l.replace(/\s+/g, '').toUpperCase()).filter(Boolean);
+  const msgs = [];
+  let errors = [];
+  let cur = null;
+  for (const line of lines) {
+    if (line.startsWith('SEARCHING') || line === 'OK' || line.startsWith('BUSINIT')) continue;
+    if (ELM_ERRORS.some((e) => line.includes(e)) && !/^[0-9A-F:]+$/.test(line)) { errors.push(line); continue; }
+    if (/^[0-9A-F]{3}$/.test(line)) { cur = { hex: '', len: parseInt(line, 16) }; msgs.push(cur); continue; }
+    const m = /^([0-9A-F]):([0-9A-F]+)$/.exec(line);
+    if (m) { if (!cur) { cur = { hex: '' }; msgs.push(cur); } cur.hex += m[2]; continue; }
+    if (/^[0-9A-F]+$/.test(line) && line.length % 2 === 0) { msgs.push({ hex: line }); cur = null; }
+  }
+  const out = msgs.map((m) => {
+    const bytes = (m.hex.match(/../g) || []).map((h) => parseInt(h, 16));
+    return m.len ? bytes.slice(0, m.len) : bytes;
+  }).filter((b) => b.length);
+  out.error = out.length ? null : (errors[0] || 'NODATA');
+  return out;
+}
+
+function decodeDtc(a, b) {
+  const letter = 'PCBU'[a >> 6];
+  return letter + ((a >> 4) & 3) + (a & 0x0F).toString(16).toUpperCase() + hex2(b);
+}
+
+/** Extrae códigos de una respuesta de modo 03 / 07 / 0A. */
+function parseDtcs(msgs, mode, isCan) {
+  const codes = [];
+  for (const m of msgs) {
+    if (m[0] !== mode + 0x40) continue;
+    const data = isCan ? m.slice(2) : m.slice(1);
+    for (let i = 0; i + 1 < data.length; i += 2) {
+      if (data[i] === 0 && data[i + 1] === 0) continue;
+      const c = decodeDtc(data[i], data[i + 1]);
+      if (!codes.includes(c)) codes.push(c);
+    }
+  }
+  return codes;
+}
+
+function parseVin(msgs) {
+  const parts = msgs.filter((m) => m[0] === 0x49 && m[1] === 0x02);
+  if (!parts.length) return null;
+  let bytes;
+  if (parts.length === 1) bytes = parts[0].slice(3);
+  else bytes = parts.sort((x, y) => x[2] - y[2]).flatMap((m) => m.slice(3));
+  const s = bytes.filter((b) => b >= 0x30 && b <= 0x5A).map((b) => String.fromCharCode(b)).join('');
+  return s.length >= 17 ? s.slice(-17) : (s || null);
+}
+
+/* =========================================================================
+   Definición de parámetros en vivo (modo 01)
+   ========================================================================= */
+const PIDS = [
+  { pid: 0x0C, name: 'RPM', unit: 'rpm', dec: 0, f: (a, b) => (a * 256 + b) / 4, fast: true, hidden: true },
+  { pid: 0x0D, name: 'Velocidad', unit: 'km/h', dec: 0, f: (a) => a, fast: true, hidden: true },
+  { pid: 0x11, name: 'Acelerador', unit: '%', dec: 0, f: (a) => a * 100 / 255, fast: true },
+  { pid: 0x04, name: 'Carga del motor', unit: '%', dec: 0, f: (a) => a * 100 / 255, fast: true },
+  { pid: 0x05, name: 'Temp. refrigerante', unit: '°C', dec: 0, f: (a) => a - 40 },
+  { pid: 0x5C, name: 'Temp. aceite', unit: '°C', dec: 0, f: (a) => a - 40 },
+  { pid: 0x0F, name: 'Temp. aire admisión', unit: '°C', dec: 0, f: (a) => a - 40 },
+  { pid: 0x46, name: 'Temp. ambiente', unit: '°C', dec: 0, f: (a) => a - 40 },
+  { pid: 0x10, name: 'Flujo de aire (MAF)', unit: 'g/s', dec: 1, f: (a, b) => (a * 256 + b) / 100 },
+  { pid: 0x0B, name: 'Presión colector (MAP)', unit: 'kPa', dec: 0, f: (a) => a },
+  { pid: 0x0E, name: 'Avance de encendido', unit: '°', dec: 1, f: (a) => a / 2 - 64 },
+  { pid: 0x06, name: 'Ajuste corto comb. B1', unit: '%', dec: 1, f: (a) => (a - 128) * 100 / 128 },
+  { pid: 0x07, name: 'Ajuste largo comb. B1', unit: '%', dec: 1, f: (a) => (a - 128) * 100 / 128 },
+  { pid: 0x08, name: 'Ajuste corto comb. B2', unit: '%', dec: 1, f: (a) => (a - 128) * 100 / 128 },
+  { pid: 0x09, name: 'Ajuste largo comb. B2', unit: '%', dec: 1, f: (a) => (a - 128) * 100 / 128 },
+  { pid: 0x2F, name: 'Nivel de combustible', unit: '%', dec: 0, f: (a) => a * 100 / 255 },
+  { pid: 0x42, name: 'Voltaje módulo', unit: 'V', dec: 2, f: (a, b) => (a * 256 + b) / 1000 },
+  { pid: 0x33, name: 'Presión barométrica', unit: 'kPa', dec: 0, f: (a) => a },
+  { pid: 0x0A, name: 'Presión combustible', unit: 'kPa', dec: 0, f: (a) => a * 3 },
+  { pid: 0x1F, name: 'Tiempo desde arranque', unit: 's', dec: 0, f: (a, b) => a * 256 + b },
+  { pid: 0x21, name: 'Distancia con luz MIL', unit: 'km', dec: 0, f: (a, b) => a * 256 + b },
+  { pid: 0x31, name: 'Distancia desde borrado', unit: 'km', dec: 0, f: (a, b) => a * 256 + b },
+];
+
+/* =========================================================================
+   Cliente ELM327
+   ========================================================================= */
+class ELM327 {
+  constructor(transport) {
+    this.t = transport;
+    this.supported = new Set();
+    this.protocolNum = 0;
+  }
+  get isCan() { return this.protocolNum >= 6; }
+
+  async cmd(c, timeout = 4000, quiet = false) {
+    const showLog = !quiet || $('#logLive').checked;
+    if (showLog) log('> ' + c, 'tx');
+    try {
+      const r = await this.t.send(c, timeout);
+      if (showLog) log(r.trim().replace(/\r+/g, '\n') || '(vacío)', 'rx');
+      return r;
+    } catch (e) {
+      if (showLog) log(e.message, 'err');
+      throw e;
+    }
+  }
+
+  async init(onStep) {
+    onStep('Reiniciando adaptador…');
+    await this.cmd('ATZ', 5000);
+    for (const c of ['ATE0', 'ATL0', 'ATS0', 'ATH0', 'ATAT1', 'ATSP0']) {
+      try { await this.cmd(c); } catch {}
+    }
+    this.version = (await this.cmd('ATI')).trim();
+    onStep('Buscando protocolo del vehículo…');
+    const r = parseResponse(await this.cmd('0100', 20000));
+    if (r.error) {
+      throw new Error('El adaptador responde, pero no se pudo comunicar con el vehículo (' + r.error + '). ' +
+        'Verifica que la llave esté en ON o el motor encendido y que el adaptador esté bien enchufado.');
+    }
+    const dpn = (await this.cmd('ATDPN')).trim().replace(/^A/, '');
+    this.protocolNum = parseInt(dpn, 16) || 0;
+    this.protocolName = (await this.cmd('ATDP')).trim().replace(/^AUTO,\s*/, '');
+    onStep('Leyendo PIDs soportados…');
+    await this.loadSupported(r);
+  }
+
+  async loadSupported(first) {
+    this.supported.clear();
+    let msgs = first;
+    for (let base = 0x00; base <= 0xA0; base += 0x20) {
+      if (!msgs) msgs = parseResponse(await this.cmd('01' + hex2(base)));
+      const m = msgs.find((x) => x[0] === 0x41 && x[1] === base);
+      msgs = null;
+      if (!m || m.length < 6) break;
+      const bits = ((m[2] << 24) | (m[3] << 16) | (m[4] << 8) | m[5]) >>> 0;
+      for (let i = 0; i < 32; i++) if (bits & (1 << (31 - i))) this.supported.add(base + i + 1);
+      if (!this.supported.has(base + 0x20)) break;
+    }
+  }
+
+  async query(mode, pid, quiet = false) {
+    const msgs = parseResponse(await this.cmd(hex2(mode) + hex2(pid), 4000, quiet));
+    const m = msgs.find((b) => b[0] === mode + 0x40 && b[1] === pid);
+    return m ? m.slice(2) : null;
+  }
+
+  async readDtcs() {
+    const res = [];
+    for (const [mode, kind] of [[0x03, 'stored'], [0x07, 'pending'], [0x0A, 'perm']]) {
+      try {
+        const msgs = parseResponse(await this.cmd(hex2(mode), 8000));
+        for (const code of parseDtcs(msgs, mode, this.isCan)) res.push({ code, kind });
+      } catch (e) { log('Modo ' + hex2(mode) + ': ' + e.message, 'err'); }
+    }
+    return res;
+  }
+
+  async clearDtcs() {
+    const r = await this.cmd('04', 10000);
+    return parseResponse(r).some((m) => m[0] === 0x44);
+  }
+
+  async vin() {
+    try { return parseVin(parseResponse(await this.cmd('0902', 8000))); } catch { return null; }
+  }
+
+  async voltage() {
+    try { const r = (await this.cmd('ATRV')).trim(); return /\d/.test(r) ? r : null; } catch { return null; }
+  }
+}
+
+/* =========================================================================
+   Diccionario de códigos de falla (genéricos SAE)
+   ========================================================================= */
+const DTC_DESC = {
+  P0010: 'Circuito del actuador de posición del árbol de levas "A" (Banco 1)',
+  P0011: 'Árbol de levas "A": sincronización demasiado avanzada (Banco 1)',
+  P0012: 'Árbol de levas "A": sincronización demasiado retrasada (Banco 1)',
+  P0013: 'Circuito del actuador de posición del árbol de levas "B" (Banco 1)',
+  P0014: 'Árbol de levas "B": sincronización demasiado avanzada (Banco 1)',
+  P0016: 'Correlación cigüeñal / árbol de levas (Banco 1, sensor A)',
+  P0017: 'Correlación cigüeñal / árbol de levas (Banco 1, sensor B)',
+  P0030: 'Circuito de control del calefactor del sensor O2 (Banco 1, Sensor 1)',
+  P0036: 'Circuito de control del calefactor del sensor O2 (Banco 1, Sensor 2)',
+  P0087: 'Presión del riel/sistema de combustible demasiado baja',
+  P0088: 'Presión del riel/sistema de combustible demasiado alta',
+  P0100: 'Circuito del sensor de flujo de aire (MAF)',
+  P0101: 'Sensor MAF: problema de rango o rendimiento',
+  P0102: 'Sensor MAF: entrada baja',
+  P0103: 'Sensor MAF: entrada alta',
+  P0105: 'Circuito del sensor de presión absoluta del colector (MAP)',
+  P0106: 'Sensor MAP: problema de rango o rendimiento',
+  P0107: 'Sensor MAP: entrada baja',
+  P0108: 'Sensor MAP: entrada alta',
+  P0110: 'Circuito del sensor de temperatura del aire de admisión (IAT)',
+  P0112: 'Sensor IAT: entrada baja',
+  P0113: 'Sensor IAT: entrada alta',
+  P0115: 'Circuito del sensor de temperatura del refrigerante (ECT)',
+  P0116: 'Sensor ECT: problema de rango o rendimiento',
+  P0117: 'Sensor ECT: entrada baja',
+  P0118: 'Sensor ECT: entrada alta',
+  P0120: 'Circuito del sensor de posición del acelerador (TPS) "A"',
+  P0121: 'Sensor TPS "A": problema de rango o rendimiento',
+  P0122: 'Sensor TPS "A": entrada baja',
+  P0123: 'Sensor TPS "A": entrada alta',
+  P0125: 'Temperatura del refrigerante insuficiente para control de combustible en lazo cerrado',
+  P0128: 'Termostato: temperatura del refrigerante bajo la temperatura de regulación',
+  P0130: 'Circuito del sensor O2 (Banco 1, Sensor 1)',
+  P0131: 'Sensor O2 (Banco 1, Sensor 1): voltaje bajo',
+  P0132: 'Sensor O2 (Banco 1, Sensor 1): voltaje alto',
+  P0133: 'Sensor O2 (Banco 1, Sensor 1): respuesta lenta',
+  P0134: 'Sensor O2 (Banco 1, Sensor 1): sin actividad',
+  P0135: 'Circuito del calefactor del sensor O2 (Banco 1, Sensor 1)',
+  P0136: 'Circuito del sensor O2 (Banco 1, Sensor 2)',
+  P0137: 'Sensor O2 (Banco 1, Sensor 2): voltaje bajo',
+  P0138: 'Sensor O2 (Banco 1, Sensor 2): voltaje alto',
+  P0139: 'Sensor O2 (Banco 1, Sensor 2): respuesta lenta',
+  P0140: 'Sensor O2 (Banco 1, Sensor 2): sin actividad',
+  P0141: 'Circuito del calefactor del sensor O2 (Banco 1, Sensor 2)',
+  P0150: 'Circuito del sensor O2 (Banco 2, Sensor 1)',
+  P0151: 'Sensor O2 (Banco 2, Sensor 1): voltaje bajo',
+  P0152: 'Sensor O2 (Banco 2, Sensor 1): voltaje alto',
+  P0153: 'Sensor O2 (Banco 2, Sensor 1): respuesta lenta',
+  P0155: 'Circuito del calefactor del sensor O2 (Banco 2, Sensor 1)',
+  P0161: 'Circuito del calefactor del sensor O2 (Banco 2, Sensor 2)',
+  P0171: 'Sistema demasiado pobre (Banco 1)',
+  P0172: 'Sistema demasiado rico (Banco 1)',
+  P0174: 'Sistema demasiado pobre (Banco 2)',
+  P0175: 'Sistema demasiado rico (Banco 2)',
+  P0190: 'Circuito del sensor de presión del riel de combustible',
+  P0191: 'Sensor de presión del riel de combustible: rango o rendimiento',
+  P0200: 'Circuito de inyectores',
+  P0201: 'Circuito del inyector, cilindro 1',
+  P0202: 'Circuito del inyector, cilindro 2',
+  P0203: 'Circuito del inyector, cilindro 3',
+  P0204: 'Circuito del inyector, cilindro 4',
+  P0205: 'Circuito del inyector, cilindro 5',
+  P0206: 'Circuito del inyector, cilindro 6',
+  P0217: 'Condición de sobrecalentamiento del motor',
+  P0219: 'Condición de sobrevelocidad del motor',
+  P0220: 'Circuito del sensor de posición del acelerador (TPS) "B"',
+  P0230: 'Circuito primario de la bomba de combustible',
+  P0234: 'Condición de sobrealimentación del turbo',
+  P0299: 'Baja presión de sobrealimentación del turbo',
+  P0300: 'Fallo de encendido aleatorio o en varios cilindros',
+  P0301: 'Fallo de encendido detectado en cilindro 1',
+  P0302: 'Fallo de encendido detectado en cilindro 2',
+  P0303: 'Fallo de encendido detectado en cilindro 3',
+  P0304: 'Fallo de encendido detectado en cilindro 4',
+  P0305: 'Fallo de encendido detectado en cilindro 5',
+  P0306: 'Fallo de encendido detectado en cilindro 6',
+  P0307: 'Fallo de encendido detectado en cilindro 7',
+  P0308: 'Fallo de encendido detectado en cilindro 8',
+  P0325: 'Circuito del sensor de detonación 1 (Banco 1)',
+  P0327: 'Sensor de detonación 1 (Banco 1): entrada baja',
+  P0328: 'Sensor de detonación 1 (Banco 1): entrada alta',
+  P0330: 'Circuito del sensor de detonación 2 (Banco 2)',
+  P0335: 'Circuito del sensor de posición del cigüeñal "A"',
+  P0336: 'Sensor de posición del cigüeñal "A": rango o rendimiento',
+  P0340: 'Circuito del sensor de posición del árbol de levas "A" (Banco 1)',
+  P0341: 'Sensor de posición del árbol de levas "A": rango o rendimiento',
+  P0351: 'Circuito primario/secundario de la bobina de encendido "A"',
+  P0352: 'Circuito primario/secundario de la bobina de encendido "B"',
+  P0353: 'Circuito primario/secundario de la bobina de encendido "C"',
+  P0354: 'Circuito primario/secundario de la bobina de encendido "D"',
+  P0380: 'Circuito de bujías de precalentamiento "A" (diésel)',
+  P0400: 'Flujo de recirculación de gases de escape (EGR)',
+  P0401: 'Flujo EGR insuficiente',
+  P0402: 'Flujo EGR excesivo',
+  P0403: 'Circuito de control de la válvula EGR',
+  P0404: 'Circuito EGR: rango o rendimiento',
+  P0405: 'Sensor de posición EGR "A": entrada baja',
+  P0410: 'Sistema de inyección de aire secundario',
+  P0411: 'Flujo incorrecto del sistema de aire secundario',
+  P0420: 'Eficiencia del catalizador bajo el umbral (Banco 1)',
+  P0421: 'Eficiencia del catalizador de calentamiento bajo el umbral (Banco 1)',
+  P0430: 'Eficiencia del catalizador bajo el umbral (Banco 2)',
+  P0440: 'Sistema de control de emisiones evaporativas (EVAP)',
+  P0441: 'Sistema EVAP: flujo de purga incorrecto',
+  P0442: 'Sistema EVAP: fuga pequeña detectada',
+  P0443: 'Circuito de la válvula de purga EVAP',
+  P0446: 'Circuito de control de ventilación EVAP',
+  P0449: 'Circuito de la válvula de ventilación EVAP',
+  P0451: 'Sensor de presión EVAP: rango o rendimiento',
+  P0455: 'Sistema EVAP: fuga grande detectada (revisa la tapa del combustible)',
+  P0456: 'Sistema EVAP: fuga muy pequeña detectada',
+  P0457: 'Sistema EVAP: fuga detectada (tapa de combustible suelta o ausente)',
+  P0460: 'Circuito del sensor de nivel de combustible',
+  P0480: 'Circuito de control del ventilador de refrigeración 1',
+  P0500: 'Sensor de velocidad del vehículo (VSS)',
+  P0501: 'Sensor de velocidad del vehículo: rango o rendimiento',
+  P0505: 'Sistema de control de ralentí',
+  P0506: 'Ralentí: RPM más bajas de lo esperado',
+  P0507: 'Ralentí: RPM más altas de lo esperado',
+  P0520: 'Circuito del sensor/interruptor de presión de aceite',
+  P0530: 'Circuito del sensor de presión del refrigerante del A/C',
+  P0562: 'Voltaje del sistema bajo',
+  P0563: 'Voltaje del sistema alto',
+  P0571: 'Circuito del interruptor de freno "A"',
+  P0600: 'Falla en el enlace de comunicación serial',
+  P0601: 'Error de suma de verificación (checksum) en la memoria del módulo de control',
+  P0603: 'Error de memoria KAM del módulo de control',
+  P0604: 'Error de memoria RAM del módulo de control',
+  P0605: 'Error de memoria ROM del módulo de control',
+  P0606: 'Falla del procesador del módulo de control (ECM/PCM)',
+  P0607: 'Rendimiento del módulo de control',
+  P0700: 'Sistema de control de la transmisión (revisar códigos del TCM)',
+  P0705: 'Circuito del sensor de rango de la transmisión',
+  P0715: 'Circuito del sensor de velocidad de entrada/turbina',
+  P0720: 'Circuito del sensor de velocidad de salida',
+  P0730: 'Relación de marcha incorrecta',
+  P0740: 'Circuito del embrague del convertidor de par',
+  P0741: 'Embrague del convertidor de par: rendimiento o atascado desactivado',
+  P0750: 'Solenoide de cambio "A"',
+  P0755: 'Solenoide de cambio "B"',
+  P0760: 'Solenoide de cambio "C"',
+  P2096: 'Ajuste de combustible post-catalizador: sistema demasiado pobre (Banco 1)',
+  P2097: 'Ajuste de combustible post-catalizador: sistema demasiado rico (Banco 1)',
+  P2135: 'Correlación de voltaje de sensores de posición del acelerador A/B',
+  P2187: 'Sistema demasiado pobre en ralentí (Banco 1)',
+  P2188: 'Sistema demasiado rico en ralentí (Banco 1)',
+  P242F: 'Restricción del filtro de partículas diésel (DPF): acumulación de ceniza',
+  P2463: 'Restricción del filtro de partículas diésel (DPF): acumulación de hollín',
+  C0035: 'Circuito del sensor de velocidad de rueda delantera izquierda',
+  C0040: 'Circuito del sensor de velocidad de rueda delantera derecha',
+  C0045: 'Circuito del sensor de velocidad de rueda trasera izquierda',
+  C0050: 'Circuito del sensor de velocidad de rueda trasera derecha',
+  U0001: 'Bus de comunicación CAN de alta velocidad',
+  U0073: 'Bus de comunicación del módulo de control apagado',
+  U0100: 'Pérdida de comunicación con el ECM/PCM',
+  U0101: 'Pérdida de comunicación con el módulo de transmisión (TCM)',
+  U0121: 'Pérdida de comunicación con el módulo de frenos ABS',
+  U0140: 'Pérdida de comunicación con el módulo de carrocería (BCM)',
+  U0155: 'Pérdida de comunicación con el cuadro de instrumentos',
+};
+
+function describeDtc(code) {
+  if (DTC_DESC[code]) return DTC_DESC[code];
+  const sys = { P: 'Motor / transmisión', C: 'Chasis', B: 'Carrocería', U: 'Red de comunicación' }[code[0]];
+  const maker = code[1] === '1' || (code[0] === 'P' && code[1] === '3') || (code[0] !== 'P' && code[1] === '2');
+  if (maker) {
+    return sys + ': código específico del fabricante (consulta el manual o busca el código con la marca del vehículo)';
+  }
+  if (code[0] === 'P') {
+    const area = {
+      '0': 'Medición de combustible/aire y control de emisiones auxiliares', '1': 'Medición de combustible y aire',
+      '2': 'Medición de combustible y aire (inyectores)', '3': 'Sistema de encendido o fallos de encendido',
+      '4': 'Control de emisiones auxiliares', '5': 'Control de velocidad y ralentí', '6': 'Computadora y circuitos de salida',
+      '7': 'Transmisión', '8': 'Transmisión', '9': 'Transmisión', A: 'Propulsión híbrida', B: 'Propulsión híbrida', C: 'Propulsión híbrida',
+    }[code[2]];
+    return 'Código genérico — área: ' + (area || sys);
+  }
+  return sys + ': código genérico';
+}
+
+/* =========================================================================
+   Medidores (SVG) y gráficos pequeños
+   ========================================================================= */
+function polar(cx, cy, r, deg) { const a = (deg - 90) * Math.PI / 180; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; }
+function arc(cx, cy, r, a0, a1) {
+  const [x0, y0] = polar(cx, cy, r, a0), [x1, y1] = polar(cx, cy, r, a1);
+  return `M${x0.toFixed(2)} ${y0.toFixed(2)} A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+}
+const G_START = -125, G_END = 125;
+function buildGauge(svg, max, step, redFrom) {
+  let ticks = '';
+  for (let v = 0; v <= max; v += step) {
+    const a = G_START + (G_END - G_START) * v / max;
+    const [x0, y0] = polar(100, 100, 74, a), [x1, y1] = polar(100, 100, 66, a), [tx, ty] = polar(100, 100, 55, a);
+    ticks += `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="#4a5462" stroke-width="2"/>`;
+    ticks += `<text x="${tx}" y="${ty + 3.5}" fill="#8b95a3" font-size="10" text-anchor="middle">${max >= 1000 ? v / 1000 : v}</text>`;
+  }
+  const red = redFrom ? `<path d="${arc(100, 100, 84, G_START + (G_END - G_START) * redFrom / max, G_END)}" stroke="#ef5b5b" stroke-width="10" fill="none" opacity=".35"/>` : '';
+  svg.innerHTML = `<path d="${arc(100, 100, 84, G_START, G_END)}" stroke="#262c35" stroke-width="10" fill="none" stroke-linecap="round"/>${red}
+    <path class="fill" d="" stroke="#3ea6ff" stroke-width="10" fill="none" stroke-linecap="round"/>${ticks}`;
+  svg.dataset.max = max;
+}
+function setGauge(svg, v) {
+  const max = +svg.dataset.max, p = svg.querySelector('.fill');
+  if (v == null || isNaN(v)) { p.setAttribute('d', ''); return; }
+  const a = G_START + (G_END - G_START) * Math.max(0, Math.min(1, v / max));
+  p.setAttribute('d', a > G_START + 0.5 ? arc(100, 100, 84, G_START, a) : '');
+}
+
+function drawSpark(canvas, data) {
+  const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== w * dpr) { canvas.width = w * dpr; canvas.height = h * dpr; }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  if (data.length < 2) return;
+  let min = Math.min(...data), max = Math.max(...data);
+  if (max - min < 1e-6) { max += 1; min -= 1; }
+  ctx.beginPath();
+  data.forEach((v, i) => {
+    const x = i * w / (60 - 1), y = h - 3 - (v - min) / (max - min) * (h - 6);
+    i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+  });
+  ctx.strokeStyle = '#3ea6ff'; ctx.lineWidth = 1.5; ctx.stroke();
+}
+
+/* =========================================================================
+   Estado de la aplicación
+   ========================================================================= */
+let elm = null, transport = null, baudUsed = null, isDemo = false;
+let live = false, recording = false, rows = [];
+const hist = {};
+
+function setStatus(kind, text) { const s = $('#status'); s.className = 'pill ' + kind; s.textContent = text; }
+function showError(msg) { const b = $('#errBanner'); b.textContent = msg || ''; b.hidden = !msg; }
+
+function setConnected(on) {
+  $('#btnConnect').hidden = on; $('#btnDemo').hidden = on; $('#baud').hidden = on;
+  $('#btnDisconnect').hidden = !on;
+  for (const id of ['#btnLive', '#btnReadDtc', '#btnClearDtc', '#btnRefreshInfo', '#cmdInput', '#btnSend', '#btnRec']) $(id).disabled = !on;
+}
+
+function buildTiles() {
+  const wrap = $('#tiles'); wrap.innerHTML = '';
+  for (const p of PIDS) {
+    hist[p.pid] = [];
+    if (p.hidden) continue;
+    const el = document.createElement('div');
+    el.className = 'tile'; el.id = 'tile' + hex2(p.pid);
+    el.innerHTML = `<div class="name">${escapeHtml(p.name)}</div><div class="v"><span>—</span><small>${escapeHtml(p.unit)}</small></div><canvas></canvas>`;
+    wrap.appendChild(el);
+  }
+}
+
+function markSupported() {
+  for (const p of PIDS) {
+    const el = document.getElementById('tile' + hex2(p.pid));
+    if (!el) continue;
+    const ok = !elm || elm.supported.has(p.pid);
+    el.classList.toggle('na', !ok);
+    if (!ok) el.querySelector('.v span').textContent = 'No soportado';
+  }
+}
+
+function updateValue(p, v) {
+  const h = hist[p.pid]; h.push(v); if (h.length > 60) h.shift();
+  if (p.pid === 0x0C) { $('#vRpm').textContent = Math.round(v); setGauge($('#gRpm'), v); return; }
+  if (p.pid === 0x0D) { $('#vSpd').textContent = Math.round(v); setGauge($('#gSpd'), v); return; }
+  const el = document.getElementById('tile' + hex2(p.pid));
+  if (!el) return;
+  el.querySelector('.v span').textContent = v.toFixed(p.dec);
+  drawSpark(el.querySelector('canvas'), h);
+}
+
+/* =========================================================================
+   Conexión
+   ========================================================================= */
+async function openAdapter(port, sel) {
+  const list = sel === 'auto' ? [38400, 9600, 115200, 230400, 57600, 500000] : [+sel];
+  for (const baud of list) {
+    const t = new SerialTransport(port);
+    setStatus('busy', 'Probando ' + baud + ' baudios…');
+    await t.open(baud);
+    for (let i = 0; i < 2; i++) {
+      try {
+        const r = await t.send('ATI', 1500);
+        log('[' + baud + '] ' + r.trim(), 'info');
+        if (/ELM|STN|OBD|v\d\.\d/i.test(r)) return { t, baud };
+      } catch {}
+    }
+    await t.close();
+  }
+  throw new Error('No se detectó un adaptador ELM327 en ese puerto. Revisa que elegiste el puerto COM correcto o prueba otra velocidad (baudios).');
+}
+
+async function connect(demo) {
+  showError('');
+  isDemo = demo;
+  try {
+    if (demo) {
+      transport = new DemoTransport(); baudUsed = 'Simulado';
+    } else {
+      if (!('serial' in navigator)) { $('#noSerial').hidden = false; return; }
+      let port;
+      try { port = await navigator.serial.requestPort(); }
+      catch { setStatus('off', 'Desconectado'); return; } // el usuario canceló
+      const res = await openAdapter(port, $('#baud').value);
+      transport = res.t; baudUsed = res.baud + ' baudios';
+    }
+    elm = new ELM327(transport);
+    await elm.init((m) => setStatus('busy', m));
+    setStatus('on', (demo ? 'DEMO · ' : 'Conectado · ') + (elm.protocolName || 'OBD2'));
+    setConnected(true);
+    markSupported();
+    toast('Conectado al vehículo');
+    await refreshInfo();
+  } catch (e) {
+    log(e.message, 'err');
+    showError(e.message);
+    setStatus('err', 'Error de conexión');
+    try { await transport?.close(); } catch {}
+    transport = null; elm = null;
+  }
+}
+
+async function disconnect() {
+  live = false;
+  $('#btnLive').textContent = 'Iniciar lectura';
+  try { await transport?.close(); } catch {}
+  transport = null; elm = null;
+  setConnected(false);
+  setStatus('off', 'Desconectado');
+}
+
+/* =========================================================================
+   Lectura en vivo
+   ========================================================================= */
+async function liveLoop() {
+  const fast = PIDS.filter((p) => p.fast && elm.supported.has(p.pid));
+  const slow = PIDS.filter((p) => !p.fast && elm.supported.has(p.pid));
+  let si = 0, cycles = 0, tStart = performance.now();
+  while (live && elm) {
+    const batch = [...fast];
+    for (let k = 0; k < 2 && slow.length; k++) batch.push(slow[si++ % slow.length]);
+    const row = { t: new Date() };
+    for (const p of batch) {
+      if (!live || !elm) break;
+      try {
+        const d = await elm.query(0x01, p.pid, true);
+        if (d) { const v = p.f(d[0], d[1] ?? 0); row[p.pid] = v; updateValue(p, v); }
+      } catch (e) {
+        if (!elm) break;
+        if (e.message.startsWith('Sin respuesta')) continue;
+      }
+    }
+    if (recording) { rows.push(row); $('#recInfo').textContent = rows.length + ' muestras grabadas'; }
+    cycles++;
+    const secs = (performance.now() - tStart) / 1000;
+    if (secs > 2) { $('#rate').textContent = (cycles / secs).toFixed(1) + ' lecturas/s'; cycles = 0; tStart = performance.now(); }
+  }
+}
+
+function toggleLive() {
+  live = !live;
+  $('#btnLive').textContent = live ? 'Detener lectura' : 'Iniciar lectura';
+  $('#btnLive').classList.toggle('primary', !live);
+  if (live) liveLoop(); else $('#rate').textContent = '';
+}
+
+function toggleRec() {
+  recording = !recording;
+  if (recording) { rows = []; if (!live) toggleLive(); }
+  $('#btnRec').textContent = recording ? 'Detener grabación' : 'Grabar';
+  $('#btnCsv').disabled = recording || !rows.length;
+}
+
+function exportCsv() {
+  const cols = PIDS.filter((p) => rows.some((r) => r[p.pid] != null));
+  const head = ['Hora', ...cols.map((p) => `${p.name} (${p.unit})`)];
+  const lines = [head.join(';')];
+  for (const r of rows) {
+    lines.push([r.t.toLocaleTimeString('es-CL', { hour12: false }) + '.' + String(r.t.getMilliseconds()).padStart(3, '0'),
+      ...cols.map((p) => r[p.pid] == null ? '' : r[p.pid].toFixed(p.dec).replace('.', ','))].join(';'));
+  }
+  const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'obd2_' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.csv';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+/* =========================================================================
+   Códigos de falla
+   ========================================================================= */
+async function readMil() {
+  const d = await elm.query(0x01, 0x01).catch(() => null);
+  if (!d) return null;
+  const on = !!(d[0] & 0x80), count = d[0] & 0x7F;
+  $('#mil').classList.toggle('on', on);
+  $('#milText').textContent = on ? 'Encendida' : 'Apagada';
+  $('#milSub').textContent = count + ' código(s) confirmado(s) según la ECU';
+  renderReadiness(d);
+  return d;
+}
+
+async function readDtcs() {
+  const btn = $('#btnReadDtc'); btn.disabled = true; btn.textContent = 'Leyendo…';
+  try {
+    await readMil();
+    const list = await elm.readDtcs();
+    renderDtcs(list);
+    $('#dtcTime').textContent = 'Leído a las ' + new Date().toLocaleTimeString('es-CL');
+  } finally { btn.disabled = false; btn.textContent = 'Leer códigos'; }
+}
+
+function renderDtcs(list) {
+  const el = $('#dtcList');
+  if (!list.length) { el.innerHTML = '<div class="empty"><span class="tag ok">OK</span> No hay códigos de falla registrados.</div>'; return; }
+  const label = { stored: 'Confirmado', pending: 'Pendiente', perm: 'Permanente' };
+  el.innerHTML = `<table><thead><tr><th>Código</th><th>Tipo</th><th>Descripción</th><th></th></tr></thead><tbody>${
+    list.map((d) => `<tr><td class="code">${d.code}</td><td><span class="tag ${d.kind}">${label[d.kind]}</span></td>
+      <td>${escapeHtml(describeDtc(d.code))}</td>
+      <td><a href="https://www.google.com/search?q=${encodeURIComponent('código ' + d.code + ' OBD2')}" target="_blank" rel="noopener">Buscar</a></td></tr>`).join('')
+  }</tbody></table>`;
+}
+
+async function clearDtcs() {
+  const ok = confirm('¿Borrar los códigos de falla?\n\n' +
+    '• Apaga la luz Check Engine, pero si la falla sigue, volverá a aparecer.\n' +
+    '• Se borran los datos de congelación y se reinician los monitores de preparación ' +
+    '(el auto puede no pasar la revisión técnica hasta completar ciclos de manejo).\n\n' +
+    'Hazlo con el motor APAGADO y la llave en ON.');
+  if (!ok) return;
+  try {
+    const done = await elm.clearDtcs();
+    toast(done ? 'Códigos borrados' : 'El vehículo no confirmó el borrado');
+    await readDtcs();
+  } catch (e) { toast('Error al borrar: ' + e.message); }
+}
+
+/* =========================================================================
+   Información del vehículo y monitores
+   ========================================================================= */
+function renderReadiness(d) {
+  const [, B, C, D] = d;
+  const diesel = !!(B & 0x08);
+  const rows = [];
+  const add = (name, avail, incomplete) => rows.push({ name, state: !avail ? 'na' : incomplete ? 'inc' : 'ok' });
+  ['Fallos de encendido', 'Sistema de combustible', 'Componentes generales'].forEach((n, i) => add(n, B & (1 << i), B & (1 << (i + 4))));
+  const names = diesel
+    ? ['Catalizador NMHC', 'Reducción NOx / SCR', null, 'Presión de sobrealimentación', null, 'Sensor de gases de escape', 'Filtro de partículas (DPF)', 'EGR / VVT']
+    : ['Catalizador', 'Catalizador calefaccionado', 'Sistema evaporativo (EVAP)', 'Aire secundario', 'Refrigerante A/C', 'Sensor de oxígeno', 'Calefactor sensor de oxígeno', 'EGR / VVT'];
+  names.forEach((n, i) => { if (n) add(n, C & (1 << i), D & (1 << i)); });
+  const label = { ok: 'Completo', inc: 'Incompleto', na: 'No soportado' };
+  const incomplete = rows.filter((r) => r.state === 'inc').length;
+  $('#readiness').innerHTML = `<div class="muted" style="margin-bottom:8px">Motor ${diesel ? 'diésel' : 'bencinero (encendido por chispa)'} ·
+    ${incomplete ? incomplete + ' monitor(es) incompleto(s)' : 'todos los monitores soportados están completos'}</div>
+    <table><tbody>${rows.map((r) => `<tr><td>${r.name}</td><td style="text-align:right"><span class="tag ${r.state}">${label[r.state]}</span></td></tr>`).join('')}</tbody></table>`;
+  $('#iIgn').textContent = diesel ? 'Diésel' : 'Bencina (chispa)';
+}
+
+async function refreshInfo() {
+  if (!elm) return;
+  $('#iElm').textContent = elm.version || '—';
+  $('#iProto').textContent = elm.protocolName || '—';
+  $('#iBaud').textContent = baudUsed || '—';
+  $('#iPids').textContent = elm.supported.size + ' parámetros';
+  $('#iVolt').textContent = (await elm.voltage()) || '—';
+  $('#iVin').textContent = (await elm.vin()) || 'No disponible (algunos vehículos anteriores a 2005 no lo informan)';
+  await readMil();
+}
+
+/* =========================================================================
+   Consola manual
+   ========================================================================= */
+async function sendManual() {
+  const inp = $('#cmdInput'); const c = inp.value.trim();
+  if (!c || !elm) return;
+  inp.value = '';
+  try { await elm.cmd(c, 10000); } catch {}
+}
+
+/* =========================================================================
+   Eventos
+   ========================================================================= */
+document.querySelectorAll('nav.tabs button').forEach((b) => b.addEventListener('click', () => {
+  document.querySelectorAll('nav.tabs button').forEach((x) => x.classList.toggle('active', x === b));
+  document.querySelectorAll('main > section').forEach((s) => { s.hidden = s.id !== 'tab-' + b.dataset.tab; });
+}));
+$('#btnConnect').addEventListener('click', () => connect(false));
+$('#btnDemo').addEventListener('click', () => connect(true));
+$('#btnDisconnect').addEventListener('click', disconnect);
+$('#btnLive').addEventListener('click', toggleLive);
+$('#btnRec').addEventListener('click', toggleRec);
+$('#btnCsv').addEventListener('click', exportCsv);
+$('#btnReadDtc').addEventListener('click', () => readDtcs().catch((e) => toast(e.message)));
+$('#btnClearDtc').addEventListener('click', clearDtcs);
+$('#btnRefreshInfo').addEventListener('click', () => refreshInfo().catch((e) => toast(e.message)));
+$('#btnSend').addEventListener('click', sendManual);
+$('#cmdInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendManual(); });
+$('#btnClearLog').addEventListener('click', () => { consoleEl.innerHTML = ''; });
+
+if ('serial' in navigator) {
+  navigator.serial.addEventListener('disconnect', () => {
+    if (transport && !isDemo) { toast('El adaptador se desconectó'); disconnect(); }
+  });
+} else {
+  $('#noSerial').hidden = false;
+  $('#btnConnect').disabled = true;
+}
+
+buildGauge($('#gRpm'), 8000, 1000, 6500);
+buildGauge($('#gSpd'), 240, 20, 0);
+buildTiles();
+log('Listo. Conecta el adaptador ELM327 o prueba el modo demo.', 'info');
+</script>
+</body>
+</html>
