@@ -5,7 +5,7 @@ services:
     runtime: node
     plan: starter
     region: oregon
-    buildCommand: echo "Sin dependencias que instalar"
+    buildCommand: npm ci --omit=dev
     startCommand: npm start
     healthCheckPath: /api/status
     envVars:
@@ -13,6 +13,9 @@ services:
         value: "22"
       - key: DATA_DIR
         value: /var/data
+      # Opcional: activa el tutor con IA de la app de piano (/piano/). Pon tu clave en el panel de Render.
+      - key: ANTHROPIC_API_KEY
+        sync: false
     disk:
       name: datos
       mountPath: /var/data

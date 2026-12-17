@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { openDb } = require('./src/db');
 const { createApi, HttpError } = require('./src/api');
+const pianoIA = require('./src/piano-ia');
 
 const PORT = Number(process.env.PORT) || 3000;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
@@ -134,6 +135,23 @@ async function handleApi(req, res, url) {
   }
 }
 
+// Tutor «Profe Arrayán» con IA (opcional: requiere ANTHROPIC_API_KEY)
+async function handlePianoIA(req, res) {
+  try {
+    if (req.method === 'GET') return sendJson(res, 200, await pianoIA.available());
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'Método no permitido.' });
+    if (req.headers['x-requested-with'] !== 'arrayan') return sendJson(res, 403, { error: 'Solicitud no permitida.' });
+    const raw = await readBody(req, 64 * 1024);
+    let body = {};
+    try { body = JSON.parse(raw || '{}'); } catch { return sendJson(res, 400, { error: 'Datos con formato inválido.' }); }
+    const forwarded = TRUST_PROXY ? String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() : '';
+    const r = await pianoIA.ask(body, forwarded || req.socket.remoteAddress || '');
+    sendJson(res, r.status, r.data);
+  } catch (err) {
+    sendJson(res, err.status || 500, { error: err.status ? err.message : 'Ocurrió un error inesperado.' });
+  }
+}
+
 // La app de piano necesita el micrófono (juego que escucha) y MIDI (piano digital por cable)
 const PIANO_HEADERS = {
   ...SECURITY_HEADERS,
@@ -180,6 +198,7 @@ function sendFile(res, file, cache, headers = SECURITY_HEADERS) {
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
+  if (url.pathname === '/api/piano/ia') return handlePianoIA(req, res);
   if (url.pathname.startsWith('/api/')) return handleApi(req, res, url);
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.writeHead(405);

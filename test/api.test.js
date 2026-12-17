@@ -28,7 +28,7 @@ function client() {
 
 before(async () => {
   server = spawn(process.execPath, ['--no-warnings', path.join(__dirname, '..', 'server.js')], {
-    env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir },
+    env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, ANTHROPIC_API_KEY: '' },
     stdio: 'ignore',
   });
   for (let i = 0; i < 50; i++) {
@@ -171,4 +171,14 @@ test('la app de piano se sirve en /piano/ con permiso de micrófono', async () =
   // El resto del sitio sigue sin acceso al micrófono
   const home = await fetch(BASE + '/');
   assert.match(home.headers.get('permissions-policy'), /microphone=\(\)/);
+});
+
+test('el tutor IA del piano informa disponibilidad y protege el POST', async () => {
+  const st = await (await fetch(BASE + '/api/piano/ia')).json();
+  assert.equal(typeof st.available, 'boolean');
+  const noHeader = await fetch(BASE + '/api/piano/ia', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  assert.equal(noHeader.status, 403);
+  const r = await fetch(BASE + '/api/piano/ia', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'arrayan' }, body: JSON.stringify({ messages: [{ role: 'user', content: 'hola' }] }) });
+  assert.equal(st.available, false); // las pruebas nunca llaman a la API real
+  assert.equal(r.status, 503);
 });

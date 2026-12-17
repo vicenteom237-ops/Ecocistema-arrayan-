@@ -1,17 +1,19 @@
 :root{
   color-scheme:light dark;
-  --bg:light-dark(#f7f2e8,#121015);
-  --ink:light-dark(#17141c,#f4efe6);
-  --mute:light-dark(#5d5662,#b6aebb);
-  --card:light-dark(#fffdf8,#1d1a22);
-  --card2:light-dark(#efe7d8,#27232d);
-  --line:light-dark(#e2d8c6,#353040);
-  --red:light-dark(#c8322b,#ff5a4e);
+  /* Paleta Montessori: lino, madera, verde bosque y la corteza canela del arrayán */
+  --bg:light-dark(#f4ecdd,#141d18);
+  --ink:light-dark(#22201b,#f1ebdd);
+  --mute:light-dark(#5f574a,#b9b2a2);
+  --card:light-dark(#fbf7ee,#1d2822);
+  --card2:light-dark(#ebe0cb,#26332c);
+  --line:light-dark(#dccfb6,#34443a);
+  --red:light-dark(#2f5d44,#7fcf9c);
   --red-ink:#fff;
-  --blue:light-dark(#2a5bd7,#7aa2ff);
-  --ok:light-dark(#1d8048,#4fd18b);
-  --bad:light-dark(#c8322b,#ff6b5e);
-  --lacquer:#16131a;
+  --wood:light-dark(#b5642f,#d98a52);
+  --blue:light-dark(#2a5bd7,#8fb0ff);
+  --ok:light-dark(#2e7d4f,#6fd49a);
+  --bad:light-dark(#b3412e,#ff8a73);
+  --lacquer:#1f3328;
   --ivory:#fbf7ee;
   --r:18px;
   --nav:68px;
@@ -42,11 +44,11 @@ button,select,input{font:inherit;color:inherit}
 .avatar{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;font-weight:800;color:#fff;flex:none}
 
 /* Navegación inferior */
-.tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));height:calc(var(--nav) + var(--safe-b));padding-bottom:var(--safe-b);background:var(--card);border-top:1px solid var(--line)}
-.tabs a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;text-decoration:none;font-size:12px;font-weight:700;color:var(--mute)}
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));height:calc(var(--nav) + var(--safe-b));padding-bottom:var(--safe-b);background:var(--card);border-top:1px solid var(--line)}
+.tabs a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;text-decoration:none;font-size:11.5px;white-space:nowrap;font-weight:700;color:var(--mute)}
 .tabs svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .tabs a.on{color:var(--red)}
-.tabs a.mid svg{width:46px;height:46px;padding:10px;margin-top:-22px;border-radius:50%;background:var(--red);color:#fff;stroke:#fff;box-shadow:0 6px 18px #c8322b55}
+.tabs a.mid svg{width:46px;height:46px;padding:10px;margin-top:-22px;border-radius:50%;background:var(--red);color:#fff;stroke:#fff;box-shadow:0 6px 18px #1f332855}
 .tabs a.mid.on{color:var(--red)}
 
 /* Contenido */
@@ -66,7 +68,7 @@ a.card,button.card{display:block;text-align:start;text-decoration:none;cursor:po
 a.card:hover,button.card:hover{border-color:var(--red)}
 .tile{display:flex;gap:14px;align-items:center}
 .tile .ic{flex:none;width:52px;height:52px;border-radius:14px;display:grid;place-items:center;background:var(--card2)}
-.tile .ic svg{width:28px;height:28px;fill:none;stroke:var(--red);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.tile .ic svg{width:28px;height:28px;fill:none;stroke:var(--wood);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .tile h3{font-family:Nunito,sans-serif;font-weight:800;font-size:17px;margin:0}
 .tile p{margin:0;font-size:14px;color:var(--mute)}
 .sec{margin:28px 0 12px}
@@ -115,7 +117,7 @@ input[type=range]{width:100%;accent-color:var(--red);min-height:32px}
 .kpi span{font-size:13px;color:#cfc6d6}
 
 /* Teclado */
-.kb{position:relative;display:flex;height:190px;background:#0b0a0d;border-radius:10px;padding:0 0 0;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none}
+.kb{position:relative;display:flex;height:190px;background:#3a2617;border-radius:10px;padding:0 0 0;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none}
 .kb .w{position:relative;flex:1 1 0;margin:0 1px;background:linear-gradient(#efe9dc,#fffdf6 18%,#fbf7ee);border-radius:0 0 7px 7px;box-shadow:inset 0 -6px 0 #d9d0bd;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;padding-bottom:10px;color:#3a3440;font-weight:800;font-size:12px;cursor:pointer}
 .kb .b{position:absolute;top:0;height:60%;background:linear-gradient(#2c2830,#0c0b0e 85%);border-radius:0 0 5px 5px;box-shadow:inset 0 -5px 0 #000,0 3px 4px #0008;z-index:2;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;padding-bottom:6px;color:#ddd;font-size:10px;font-weight:800;cursor:pointer}
 .kb .k.down.w{background:#e8dfcf;box-shadow:inset 0 -2px 0 #cfc5b0}
@@ -138,7 +140,7 @@ input[type=range]{width:100%;accent-color:var(--red);min-height:32px}
 .kb .c4::after{content:"";position:absolute;top:8px;left:50%;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:var(--red)}
 .kb.small .w{font-size:10px}
 @keyframes pulse{50%{filter:brightness(1.15)}}
-.kbwrap{overflow-x:auto;scroll-snap-type:x proximity;border-radius:12px;background:#0b0a0d;padding:6px 0 0}
+.kbwrap{overflow-x:auto;scroll-snap-type:x proximity;border-radius:14px;background:linear-gradient(#8a5a33,#5c3a20);padding:10px 8px 8px}
 .kbwrap .kb{border-radius:0}
 
 /* Pentagrama */
@@ -253,3 +255,38 @@ summary{cursor:pointer;font-weight:800;min-height:32px;display:flex;align-items:
 
 .scroll{overflow-x:auto}
 label.f>span b{font-weight:800}
+
+/* Profe IA */
+.profe{display:flex;gap:12px;align-items:flex-start}
+.profe .face{flex:none;width:56px;height:56px}
+.bubble{background:var(--card);border:1px solid var(--line);border-radius:4px 18px 18px 18px;padding:12px 14px;white-space:pre-line}
+.chat{display:grid;gap:10px;margin:12px 0}
+.chat .me{justify-self:end;background:var(--red);color:#fff;border-radius:18px 4px 18px 18px;padding:10px 14px;max-width:85%;white-space:pre-line}
+.chat .bot{justify-self:start;max-width:92%}
+.ask{display:flex;gap:8px}
+.ask input{flex:1}
+.wk{display:grid;gap:8px}
+.wk .nr{display:grid;grid-template-columns:minmax(0,1fr) 7em 3em;gap:10px;align-items:center;font-size:14px;font-weight:700}
+.ach{display:flex;flex-wrap:wrap;gap:8px}
+.ach span{padding:6px 12px;border-radius:999px;background:var(--card2);font-weight:800;font-size:13px;border-left:4px solid var(--wood)}
+.aistat{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:800}
+.aistat i{width:9px;height:9px;border-radius:50%;background:var(--mute)}
+.aistat.on i{background:var(--ok)}
+.lyric{position:absolute;left:0;right:0;top:84px;text-align:center;font-family:var(--display);font-size:24px;color:#f1ebdd;pointer-events:none;text-shadow:0 2px 8px #000}
+.lyric b{color:#ffd88a;font-weight:400}
+
+/* Campanas Montessori */
+.bells{display:grid;grid-template-columns:repeat(auto-fit,minmax(64px,1fr));gap:8px;align-items:end}
+.bellbtn{display:grid;justify-items:center;gap:4px;border:0;background:transparent;padding:4px;border-radius:14px;cursor:pointer;min-height:44px;font-weight:800;font-size:14px}
+.bellbtn svg{width:100%;max-width:70px;height:auto;transition:transform .15s}
+.bellbtn.sel svg{transform:translateY(-8px);filter:drop-shadow(0 6px 6px #0004)}
+.bellbtn.done{opacity:.55}
+.bellbtn:active svg{transform:rotate(-6deg)}
+.shelf{background:linear-gradient(#c79a6a,#9c6b3e);height:10px;border-radius:6px;margin:2px 0 12px}
+.mark{width:14px;height:14px;border-radius:50%;background:var(--line)}
+.mark.ok{background:var(--ok)}
+.mark.no{background:var(--bad)}
+.period{display:flex;gap:6px;margin-bottom:10px}
+.period span{flex:1;text-align:center;padding:6px;border-radius:10px;background:var(--card2);font-size:13px;font-weight:800}
+.period span.on{background:var(--red);color:#fff}
+textarea{width:100%;min-height:120px;font:15px/1.5 ui-monospace,Menlo,monospace;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
