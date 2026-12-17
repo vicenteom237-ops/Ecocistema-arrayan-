@@ -1,5 +1,5 @@
 // Aplicación principal: sesión, navegación y estructura de pantallas
-import { get, post, setUnauthorizedHandler } from './api.js';
+import { get, post, setUnauthorizedHandler, demo } from './api.js';
 import { html, raw, icon, logo, $, $$, toast, modal, formData, showFormError, roleName, initials } from './ui.js';
 import { attachRutInput, isValid } from './rut.js';
 
@@ -174,6 +174,7 @@ function renderShell() {
         <a class="icon-btn" href="#/comunicados" aria-label="Comunicados">${icon('bell')}</a>
         <a class="icon-btn topbar-user" href="#/perfil" aria-label="Mi perfil"><span class="avatar avatar-sm">${initials(u.name)}</span></a>
       </header>
+      ${demo ? demoBanner() : ''}
       <main id="view" class="view" tabindex="-1"></main>
     </div>
     <nav class="bottomnav" aria-label="Navegación inferior">
@@ -184,6 +185,7 @@ function renderShell() {
   </div>`.s;
 
   $$('[data-logout]').forEach((b) => b.addEventListener('click', logout));
+  bindDemoReset(document.body);
   $('[data-menu]')?.addEventListener('click', () => openMenu(nav.slice(4)));
 }
 
@@ -208,6 +210,34 @@ function beadsArt() {
   out += '<path d="M6 20 H224" stroke="#C9B79C" stroke-width="1.5"/>';
   colors.forEach((c, i) => { out += `<circle cx="${14 + i * 25}" cy="20" r="8" fill="${c}" stroke="rgba(0,0,0,.12)"/>`; });
   return out + '</svg>';
+}
+
+// ---------- versión de prueba (sin servidor) ----------
+function demoBanner() {
+  return html`<div class="demo-bar" role="note">${icon('alert')}<span><b>Versión de prueba.</b> Los datos se guardan solo en este dispositivo; no ingreses datos reales.</span><button type="button" class="demo-reset" data-demo-reset>Reiniciar datos</button></div>`;
+}
+
+function demoLogin() {
+  const a = demo.accounts() || {};
+  const list = [
+    { rut: a.admin, label: 'Dirección', hint: 'acceso total', icon: 'shield' },
+    { rut: a.teacher, label: 'Profesor', hint: 'sus cursos', icon: 'book' },
+    { rut: a.guardian, label: 'Apoderado', hint: 'notas de su hijo/a', icon: 'heart' },
+  ].filter((x) => x.rut);
+  return html`<div class="demo-login">
+    <p><b>Versión de prueba</b> · entra con un clic como:</p>
+    <div class="demo-login-btns">${list.map((x) => html`<button type="button" class="btn btn-soft" data-demo-rut="${x.rut}">${icon(x.icon)}<span>${x.label}<small>${x.hint}</small></span></button>`)}</div>
+    <p class="muted small">Clave de todas las cuentas de prueba: <b>${demo.password}</b> · <button type="button" class="link-btn" data-demo-reset>Reiniciar datos</button></p>
+  </div>`;
+}
+
+function bindDemoReset(root) {
+  $$('[data-demo-reset]', root).forEach((b) => b.addEventListener('click', async () => {
+    if (!confirm('Se borrarán todos los cambios hechos en esta versión de prueba y se cargarán los datos de ejemplo. ¿Continuar?')) return;
+    await demo.reset();
+    location.hash = '#/';
+    location.reload();
+  }));
 }
 
 async function logout() {
@@ -286,9 +316,9 @@ function renderLogin(message = '') {
         </label>
         <button class="btn btn-primary btn-lg btn-block" type="submit">Ingresar ${icon('arrowRight')}</button>
         <p class="auth-help">${icon('alert')}<span>¿Olvidaste tu clave? Pídele a la dirección del colegio que la restablezca.</span></p>
-        <div class="role-pills" aria-hidden="true">
+        ${demo ? demoLogin() : html`<div class="role-pills" aria-hidden="true">
           <span>${icon('shield')}Dirección</span><span>${icon('book')}Profesores</span><span>${icon('heart')}Apoderados</span>
-        </div>
+        </div>`}
       </form>
     </section>
   </div>`.s;
@@ -296,6 +326,14 @@ function renderLogin(message = '') {
   const form = $('#login-form');
   attachRutInput(form.rut);
   bindPwToggle(form);
+  if (demo) {
+    bindDemoReset(form);
+    $$('[data-demo-rut]', form).forEach((b) => b.addEventListener('click', () => {
+      form.rut.value = b.dataset.demoRut;
+      form.password.value = demo.password;
+      form.requestSubmit();
+    }));
+  }
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const err = $('.form-error', form);
@@ -439,7 +477,7 @@ setUnauthorizedHandler(() => {
 window.addEventListener('hashchange', () => { if (state.me) render(); });
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 }
 
 boot();

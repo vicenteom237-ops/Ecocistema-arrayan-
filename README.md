@@ -37,6 +37,18 @@ con tres tipos de acceso por **RUT + clave**:
 - **App instalable** (PWA) en Android, iPhone y computador, sin pasar por tiendas de aplicaciones.
 - Seguridad: claves cifradas (scrypt), sesiones seguras, límite de intentos de ingreso, protección CSRF y permisos verificados en el servidor.
 
+## 🧪 Versión de prueba en línea (sin servidor)
+
+**https://vicenteom237-ops.github.io/Ecocistema-arrayan-/notas/**
+
+Es la misma plataforma, pero funciona entera dentro del navegador: la API (`src/api.js`) se empaqueta para el navegador y usa
+SQLite en WebAssembly. Los datos se guardan **solo en ese dispositivo**, por eso sirve para probar y pedir cambios, no para notas reales.
+En la pantalla de ingreso hay botones para entrar con un clic como **Dirección**, **Profesor/a** o **Apoderado/a**, y en cualquier
+momento se puede **Reiniciar datos** para volver a los datos de ejemplo.
+
+Se publica sola con `.github/workflows/pages.yml` cada vez que hay cambios en `main` (el piano queda en la raíz del mismo sitio).
+Para armarla localmente: `npm install && npm run build:pages` (queda en `_site/`).
+
 ## 🚀 Probarla en tu computador
 
 Necesitas **Node.js 22.13 o superior** (https://nodejs.org). No hay que instalar nada más.
@@ -84,7 +96,7 @@ celular en el atril mientras se toca el piano real. Se instala en el celular (PW
 - Nombres de notas en **Do-Re-Mi** o **C-D-E**, colores por nota para los más pequeños.
 - Diseño de estilo **Montessori**: colores naturales (madera, verde bosque, papel), calma y autocorrección.
 - **IA conectada (opcional):** en Render agrega la variable secreta `ANTHROPIC_API_KEY` (en el panel de Render, nunca en el repositorio). Sin ella, el Profe funciona en modo local.
-- **Enlace directo sin servidor (GitHub Pages):** el flujo `.github/workflows/piano-pages.yml` publica `public/piano` al subir cambios a `main`. Actívalo una vez en *Settings → Pages → Source: GitHub Actions*. Queda en `https://vicenteom237-ops.github.io/Ecocistema-arrayan-/` (con micrófono; el Profe IA funciona en modo local).
+- **Enlace directo sin servidor (GitHub Pages):** el flujo `.github/workflows/pages.yml` publica `public/piano` al subir cambios a `main`. Actívalo una vez en *Settings → Pages → Source: GitHub Actions*. Queda en `https://vicenteom237-ops.github.io/Ecocistema-arrayan-/` (con micrófono; el Profe IA funciona en modo local).
 - El micrófono exige **HTTPS** (o `localhost`). Solo `/piano/` tiene permiso de micrófono y MIDI; el resto del sitio no.
 - Para escuchar mejor: celular a 30–80 cm del piano, sala tranquila; si cuesta, sube la *sensibilidad* en Ajustes. Con piano digital, el cable USB-MIDI (Chrome en Android o computador) es lo más preciso.
 
@@ -140,7 +152,10 @@ src/grades.js          promedios ponderados
 src/rut.js             validación de RUT
 public/                aplicación web (HTML, CSS, JS sin compilar) + PWA
 public/piano/          app para aprender piano (independiente, instalable)
-scripts/demo.js        datos de demostración
+src/demo-data.js       datos de demostración (los usa scripts/demo.js y la versión de prueba)
+src/browser/           piezas para correr la API en el navegador (versión de prueba)
+scripts/demo.js        crea la base con datos de demostración
+scripts/build-pages.js arma el sitio de GitHub Pages en _site/
 test/                  pruebas automáticas (npm test)
 ```
 

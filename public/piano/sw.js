@@ -12,7 +12,7 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
   const sameScope = url.origin === location.origin && url.pathname.startsWith(new URL('./', self.registration.scope).pathname);
-  if (!sameScope) return;
+  if (!sameScope || url.pathname.includes('/notas/')) return;
   // Red primero, caché como respaldo sin conexión
   e.respondWith(
     fetch(e.request)
