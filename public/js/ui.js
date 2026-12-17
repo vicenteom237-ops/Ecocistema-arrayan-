@@ -348,7 +348,7 @@ export function credentialsBox(name, rut, pass) {
     <div>
       <p>Comparte estos datos de acceso con <b>${name}</b>. La clave temporal se muestra <b>solo una vez</b>; deberá cambiarla al ingresar.</p>
       <dl><dt>RUT</dt><dd>${rut}</dd><dt>Clave temporal</dt><dd class="mono">${pass}</dd></dl>
-      <button class="btn btn-soft btn-sm" data-copy="${`Plataforma ${document.title}\nRUT: ${rut}\nClave temporal: ${pass}\nIngresa en: ${location.origin}`}">${icon('file')}Copiar mensaje</button>
+      <button class="btn btn-soft btn-sm" data-copy="${`Plataforma ${document.title}\nRUT: ${rut}\nClave temporal: ${pass}\nIngresa en: ${location.origin + location.pathname}`}">${icon('file')}Copiar mensaje</button>
     </div>
   </div>`;
 }

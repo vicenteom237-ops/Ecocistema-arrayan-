@@ -1,12 +1,13 @@
-# Publica Piano Arrayán (public/piano) en GitHub Pages.
+# Publica en GitHub Pages:
+#   https://<usuario>.github.io/<repositorio>/        → Piano Arrayán
+#   https://<usuario>.github.io/<repositorio>/notas/  → versión de prueba de la plataforma de notas
 # Activar una vez: Settings → Pages → Build and deployment → Source: "GitHub Actions".
-# Queda en: https://<usuario>.github.io/<repositorio>/
-name: Piano Arrayán en GitHub Pages
+name: GitHub Pages (piano y notas de prueba)
 
 on:
   push:
     branches: [main]
-    paths: ['public/piano/**', '.github/workflows/piano-pages.yml']
+    paths: ['public/**', 'src/**', 'scripts/build-pages.js', 'package.json', 'package-lock.json', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
@@ -26,9 +27,16 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: node scripts/build-pages.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: public/piano
+          path: _site
       - id: deployment
         uses: actions/deploy-pages@v4

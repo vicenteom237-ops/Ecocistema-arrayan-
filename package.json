@@ -8,7 +8,8 @@
     "start": "node --no-warnings=ExperimentalWarning server.js",
     "dev": "node --no-warnings=ExperimentalWarning --watch server.js",
     "demo": "node --no-warnings=ExperimentalWarning scripts/demo.js",
-    "test": "node --no-warnings=ExperimentalWarning --test test/*.test.js"
+    "test": "node --no-warnings=ExperimentalWarning --test test/*.test.js",
+    "build:pages": "node scripts/build-pages.js"
   },
   "engines": {
     "node": ">=22.13.0"
@@ -16,5 +17,9 @@
   "license": "UNLICENSED",
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.2",
+    "sql.js": "^1.12.0"
   }
 }

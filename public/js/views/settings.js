@@ -1,4 +1,4 @@
-import { get, put, api } from '../api.js';
+import { get, put, api, download } from '../api.js';
 import { setTitle, currentQuery, setQuery, refreshMe } from '../app.js';
 import { html, icon, formData, field, selectField, toast, confirmDialog, $, $$, fmtDateTime, showFormError, emptyState } from '../ui.js';
 
@@ -72,7 +72,7 @@ export default async function settings({ el, state }) {
       <section class="card">
         <div class="card-head"><h3>${icon('download')}Descargar respaldo</h3></div>
         <p class="muted">Guarda una copia completa (usuarios, cursos, estudiantes, evaluaciones y notas) en un archivo. Te recomendamos hacerlo una vez por semana y al cerrar cada período.</p>
-        <a class="btn btn-primary" href="/api/backup" download>${icon('download')}Descargar respaldo</a>
+        <button class="btn btn-primary" type="button" data-backup>${icon('download')}Descargar respaldo</button>
       </section>
       <section class="card">
         <div class="card-head"><h3>${icon('upload')}Restaurar respaldo</h3></div>
@@ -80,6 +80,9 @@ export default async function settings({ el, state }) {
         <label class="btn btn-danger-ghost file-btn">${icon('upload')}Elegir archivo…<input type="file" accept="application/json,.json" data-file hidden></label>
       </section>
     </div>`.s;
+    $('[data-backup]', body).addEventListener('click', async () => {
+      try { await download('/api/backup'); } catch (err) { toast(err.message, 'error'); }
+    });
     $('[data-file]', body).addEventListener('change', async (e) => {
       const file = e.target.files[0];
       if (!file) return;
