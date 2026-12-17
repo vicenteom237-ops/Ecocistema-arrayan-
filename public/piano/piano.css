@@ -290,3 +290,68 @@ label.f>span b{font-weight:800}
 .period span{flex:1;text-align:center;padding:6px;border-radius:10px;background:var(--card2);font-size:13px;font-weight:800}
 .period span.on{background:var(--red);color:#fff}
 textarea{width:100%;min-height:120px;font:15px/1.5 ui-monospace,Menlo,monospace;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+
+/* Barra para deslizar el piano */
+.kbnav{position:relative;height:34px;margin:0 0 8px;border-radius:10px;overflow:hidden;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;background:repeating-linear-gradient(90deg,#fffdf6 0 9px,#cbbd9f 9px 10px);box-shadow:inset 0 0 0 1px var(--line)}
+.kbnav[hidden]{display:none}
+.kbnav span{position:absolute;inset:0;display:grid;place-items:center;font-size:12px;font-weight:800;color:#5c3a20;pointer-events:none}
+.kbnav i{position:absolute;top:0;bottom:0;border:3px solid var(--wood);border-radius:10px;background:#b5642f2e}
+.kbwrap{scrollbar-width:thin}
+
+/* Piano de lado a pantalla completa */
+.kfsbar{position:fixed;left:0;right:0;top:0;z-index:61;display:flex;align-items:center;gap:8px;flex-wrap:nowrap;overflow-x:auto;padding:calc(6px + var(--safe-t)) 10px 6px;background:var(--lacquer);color:var(--ivory);height:calc(54px + var(--safe-t))}
+.kfsbar[hidden]{display:none}
+.kfsbar .seg{flex:none}
+.kfsbar #kfst{font-weight:800;white-space:nowrap}
+body.kfs{overflow:hidden;padding-bottom:0}
+body.kfs .top,body.kfs .tabs{display:none}
+body.kfs #kbw{position:fixed;left:0;right:0;top:calc(54px + var(--safe-t));bottom:0;z-index:60;border-radius:0;padding:6px max(6px,env(safe-area-inset-right)) calc(6px + var(--safe-b)) max(6px,env(safe-area-inset-left));overflow:hidden}
+body.kfs #kbw .kb{height:100%!important;min-width:0!important}
+body.kfs #kbw .kb .w{font-size:14px}
+
+/* Celular de lado: menos barras, más piano */
+@media (orientation:landscape) and (max-height:540px){
+  :root{--nav:50px}
+  .top{position:static;padding-top:4px;padding-bottom:4px}
+  .tabs a{flex-direction:row;gap:6px}
+  .tabs a.mid svg{width:30px;height:30px;padding:5px;margin-top:0}
+  .kbwrap .kb{height:min(220px,58vh)!important}
+  .ghead{padding-top:2px!important;padding-bottom:2px!important}
+  .hud{padding-top:2px!important;padding-bottom:2px!important}
+  .hud span{display:none}
+  .hud b{font-size:15px!important}
+  .gfoot .kb{height:40vh}
+  .callout{transform:scale(.8);transform-origin:top center}
+}
+.kfsbar .btn{background:#ffffff1c;color:var(--ivory);border-color:#ffffff33;box-shadow:none}
+.kfsbar .btn.pri{background:var(--red);color:#fff}
+.kfsbar .seg{background:#ffffff14}
+.kfsbar .seg button{color:#e8e0cf}
+.kfsbar .seg button.on{background:var(--ivory);color:#1f3328}
+
+/* Profe IA: acciones, escucha y voz */
+.bubble .act{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
+.kbwrap.mini{padding:6px}
+.kbwrap.mini .kb .w{font-size:10px;padding-bottom:6px}
+.rstrip{display:flex;gap:4px;overflow-x:auto;padding:4px 0 8px;scroll-behavior:smooth}
+.rstrip span{flex:none;display:grid;justify-items:center;gap:1px;padding:6px 6px;border-radius:10px;background:var(--card2);border:2px solid transparent;font-size:12px;line-height:1.15}
+.rstrip span b{font-size:14px}
+.rstrip span small{color:var(--wood);font-weight:800}
+.rstrip span em{font-style:normal;color:var(--mute);font-size:11px}
+.rstrip span.cur{border-color:#e0a91d;background:#ffe08a}
+.rstrip span.ok{background:#cdeed8}
+.rstrip span.no{background:#ffd3cb}
+.lstat{margin-top:6px;font-weight:700}
+.ask .mic{flex:none;width:48px;padding:0}
+.ask .mic.on{background:var(--bad);color:#fff;animation:pulse 1s ease-in-out infinite}
+.listen-card h3 svg{width:22px;height:22px;vertical-align:-4px;fill:none;stroke:currentColor;stroke-width:2.2}
+.listen-card select{flex:1;min-width:180px}
+details.aikey summary{cursor:pointer}
+[hidden]{display:none!important}
+.chat .bot .bubble{flex:1;min-width:0}
+.chat .bot.wide{max-width:100%;width:100%}
+.chat .bot.wide .face{width:40px;height:40px}
+.bubble .act{white-space:normal}
+.stage.hurt{animation:hurt .5s ease-out}
+@keyframes hurt{0%{box-shadow:inset 0 0 0 9999px #d23a2f66}100%{box-shadow:inset 0 0 0 9999px #d23a2f00}}
+#hc{letter-spacing:1px}

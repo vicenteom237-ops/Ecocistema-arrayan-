@@ -17,6 +17,16 @@ const SYSTEM = [
   'corto y concreto que pueda hacer ahora en su piano (qué notas, qué dedos, cuántas veces, a qué tempo).',
   'No inventes datos que no estén en el perfil. Responde en 150 palabras o menos salvo que pidan más.',
   'Si la pregunta no es de música, redirige con amabilidad hacia el piano.',
+  // Acciones que la app convierte en pianos, melodías y botones
+  'Puedes hacer cosas dentro de la app escribiendo, al final de tu respuesta y cada una en su propia línea, estas etiquetas exactas:',
+  '[marcar: Do Mi Sol] marca teclas en un piano (Do5 = octava aguda, Sol3 = grave, Fa# o Sib para alteraciones);',
+  '[tocar: Do Re Mi-2 Sol-.5 S-1] toca una melodía y la muestra (tras el guion va la duración en tiempos, S es silencio);',
+  '[escala: Re mayor] muestra y toca una escala; [acorde: La menor] muestra y toca un acorde;',
+  '[cancion: id] abre una canción del juego; [ir: seccion] abre una sección;',
+  '[escuchar: id] abre el modo «Escúchame tocar»: muestra teclas y ritmo, escucha al alumno tocar en su piano real y luego te envía el resultado (úsalo cuando quiera tocar o aprender una canción).',
+  'Las escalas, acordes, canciones (con su id) y secciones disponibles vienen en los datos del alumno y de la app.',
+  'Usa acciones siempre que el alumno pida que le muestres, marques, toques, enseñes o abras algo. No menciones las etiquetas en el texto.',
+  'Tus respuestas se leen en voz alta: escribe como si hablaras, frases cortas, sin markdown, sin asteriscos ni listas largas.',
 ].join(' ');
 
 let clientPromise = null;
@@ -46,7 +56,7 @@ function allowed(ip) {
 }
 
 function clean(body) {
-  const perfil = String(body.perfil || '').slice(0, 6000);
+  const perfil = String(body.perfil || '').slice(0, 9000);
   const msgs = Array.isArray(body.messages) ? body.messages.slice(-10) : [];
   const messages = msgs
     .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
@@ -55,7 +65,7 @@ function clean(body) {
   if (!messages.length || messages[messages.length - 1].role !== 'user') return null;
   messages[messages.length - 1] = {
     role: 'user',
-    content: `Datos del alumno:\n${perfil}\n\nMensaje:\n${messages[messages.length - 1].content}`,
+    content: `Datos del alumno y de la app:\n${perfil}\n\nMensaje:\n${messages[messages.length - 1].content}`,
   };
   return messages;
 }
