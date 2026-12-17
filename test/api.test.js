@@ -28,7 +28,7 @@ function client() {
 
 before(async () => {
   server = spawn(process.execPath, ['--no-warnings', path.join(__dirname, '..', 'server.js')], {
-    env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir },
+    env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, ANTHROPIC_API_KEY: '' },
     stdio: 'ignore',
   });
   for (let i = 0; i < 50; i++) {
@@ -156,4 +156,29 @@ test('no se puede eliminar la última cuenta de dirección', async () => {
   const me = users.find((u) => u.role === 'admin');
   const r = await admin('PUT', `/api/users/${me.id}`, { role: 'profesor' });
   assert.equal(r.status, 400);
+});
+
+test('la app de piano se sirve en /piano/ con permiso de micrófono', async () => {
+  const redir = await fetch(BASE + '/piano', { redirect: 'manual' });
+  assert.equal(redir.status, 301);
+  assert.equal(redir.headers.get('location'), '/piano/');
+  const res = await fetch(BASE + '/piano/');
+  assert.equal(res.status, 200);
+  assert.match(await res.text(), /Piano Arrayán/);
+  assert.match(res.headers.get('permissions-policy'), /microphone=\(self\)/);
+  const js = await fetch(BASE + '/piano/piano.js');
+  assert.equal(js.status, 200);
+  // El resto del sitio sigue sin acceso al micrófono
+  const home = await fetch(BASE + '/');
+  assert.match(home.headers.get('permissions-policy'), /microphone=\(\)/);
+});
+
+test('el tutor IA del piano informa disponibilidad y protege el POST', async () => {
+  const st = await (await fetch(BASE + '/api/piano/ia')).json();
+  assert.equal(typeof st.available, 'boolean');
+  const noHeader = await fetch(BASE + '/api/piano/ia', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  assert.equal(noHeader.status, 403);
+  const r = await fetch(BASE + '/api/piano/ia', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'arrayan' }, body: JSON.stringify({ messages: [{ role: 'user', content: 'hola' }] }) });
+  assert.equal(st.available, false); // las pruebas nunca llaman a la API real
+  assert.equal(r.status, 503);
 });

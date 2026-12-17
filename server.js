@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { openDb } = require('./src/db');
 const { createApi, HttpError } = require('./src/api');
+const pianoIA = require('./src/piano-ia');
 
 const PORT = Number(process.env.PORT) || 3000;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
@@ -134,9 +135,38 @@ async function handleApi(req, res, url) {
   }
 }
 
+// Tutor «Profe Arrayán» con IA (opcional: requiere ANTHROPIC_API_KEY)
+async function handlePianoIA(req, res) {
+  try {
+    if (req.method === 'GET') return sendJson(res, 200, await pianoIA.available());
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'Método no permitido.' });
+    if (req.headers['x-requested-with'] !== 'arrayan') return sendJson(res, 403, { error: 'Solicitud no permitida.' });
+    const raw = await readBody(req, 64 * 1024);
+    let body = {};
+    try { body = JSON.parse(raw || '{}'); } catch { return sendJson(res, 400, { error: 'Datos con formato inválido.' }); }
+    const forwarded = TRUST_PROXY ? String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() : '';
+    const r = await pianoIA.ask(body, forwarded || req.socket.remoteAddress || '');
+    sendJson(res, r.status, r.data);
+  } catch (err) {
+    sendJson(res, err.status || 500, { error: err.status ? err.message : 'Ocurrió un error inesperado.' });
+  }
+}
+
+// La app de piano necesita el micrófono (juego que escucha) y MIDI (piano digital por cable)
+const PIANO_HEADERS = {
+  ...SECURITY_HEADERS,
+  'Permissions-Policy': 'camera=(), microphone=(self), midi=(self), geolocation=()',
+};
+
 function serveStatic(req, res, url) {
-  let rel = decodeURIComponent(url.pathname);
-  if (rel === '/') rel = '/index.html';
+  let rel;
+  try { rel = decodeURIComponent(url.pathname); } catch { res.writeHead(400); res.end(); return; }
+  if (rel === '/piano') {
+    res.writeHead(301, { Location: '/piano/' });
+    res.end();
+    return;
+  }
+  if (rel.endsWith('/')) rel += 'index.html';
   const file = path.normalize(path.join(PUBLIC_DIR, rel));
   if (!file.startsWith(PUBLIC_DIR + path.sep)) {
     res.writeHead(400);
@@ -146,20 +176,20 @@ function serveStatic(req, res, url) {
   fs.stat(file, (err, stat) => {
     if (err || !stat.isFile()) {
       // Aplicación de una sola página: cualquier ruta desconocida sin extensión vuelve a index.html
-      if (!path.extname(rel)) return sendFile(res, path.join(PUBLIC_DIR, 'index.html'), 'no-cache');
+      if (!path.extname(rel) && !rel.startsWith('/piano/')) return sendFile(res, path.join(PUBLIC_DIR, 'index.html'), 'no-cache');
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('No encontrado');
       return;
     }
     const ext = path.extname(file);
-    const cache = ext === '.html' || rel === '/sw.js' || ext === '.webmanifest' ? 'no-cache' : 'public, max-age=3600';
-    sendFile(res, file, cache);
+    const cache = ext === '.html' || path.basename(rel) === 'sw.js' || ext === '.webmanifest' ? 'no-cache' : 'public, max-age=3600';
+    sendFile(res, file, cache, rel.startsWith('/piano/') ? PIANO_HEADERS : SECURITY_HEADERS);
   });
 }
 
-function sendFile(res, file, cache) {
+function sendFile(res, file, cache, headers = SECURITY_HEADERS) {
   res.writeHead(200, {
-    ...SECURITY_HEADERS,
+    ...headers,
     'Content-Type': MIME[path.extname(file)] || 'application/octet-stream',
     'Cache-Control': cache,
   });
@@ -168,6 +198,7 @@ function sendFile(res, file, cache) {
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
+  if (url.pathname === '/api/piano/ia') return handlePianoIA(req, res);
   if (url.pathname.startsWith('/api/')) return handleApi(req, res, url);
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.writeHead(405);
