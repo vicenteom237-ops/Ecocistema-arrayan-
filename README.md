@@ -59,6 +59,28 @@ Todas las cuentas de la demo usan la clave `arrayan2026`:
 - Profesor/a: RUT **12.000.000-4**
 - Apoderado/a: RUT **15.000.000-9**
 
+## 🎹 Piano Arrayán — app para aprender piano (`/piano/`)
+
+El mismo servidor publica una segunda app, **independiente de las notas**, en `https://<tu-dominio>/piano/`.
+Es un profesor de piano de bolsillo para alumnos de **3 a 20 años** (y adultos), pensada para usarse con el
+celular en el atril mientras se toca el piano real. Se instala en el celular (PWA) y funciona sin conexión.
+
+| Sección | Qué hace |
+|---|---|
+| **Ruta** | 36 lecciones en 5 etapas por edad: *Semillas musicales* (3–5), *Primeros pasos* (6–8), *Exploradores* (9–12), *Intérprete* (13–16) y *Artista* (17–20). Cada lección explica, da pasos de práctica y un consejo para el adulto que acompaña. |
+| **Jugar (la app escucha)** | Las notas caen hacia el teclado; el alumno las toca en su piano y la app las reconoce **por el micrófono** (o por cable MIDI, o tocando la pantalla). Modo *Aprender* (espera cada nota) y modo *Desafío* (a tempo, con precisión de ritmo). Al final: estrellas, lo bueno, lo que hay que mejorar (compás con más errores, notas confundidas, si se adelanta o se atrasa) y el siguiente paso. 11 canciones de dominio público, transportables a 12 tonalidades y con tempo ajustable. |
+| **Teclado** | Piano táctil con escalas (mayor, 3 menores, pentatónicas, blues, 7 modos, cromática), 11 tipos de acorde con inversiones y 6 progresiones (cadencia, pop, ii–V–I, canon, blues) en las 12 tonalidades, con grados, digitación, pentagrama y sonido. |
+| **Oído** | Agudo/grave, ¿qué nota es?, intervalos y acordes, por niveles. |
+| **Ritmo** | Patrones con sílabas Kodály (ta, ti-ti, ta-a…), con palmas en la pantalla o tocando el piano. |
+| **Leer notas** | Clave de Sol y de Fa, líneas adicionales y alteraciones; 20 notas o contrarreloj. |
+| **Metrónomo, detector/afinador, progreso y guía del profesor** | Compases y subdivisiones; nota y afinación en vivo; minutos, racha, estrellas y nivel por alumno; resumen de los métodos Suzuki, Kodály, Orff, Dalcroze, Faber/Alfred y la rutina de práctica por edad. |
+
+- Varios alumnos por celular, cada uno con su progreso (se guarda solo en ese dispositivo).
+- Nombres de notas en **Do-Re-Mi** o **C-D-E**, colores por nota para los más pequeños.
+- El micrófono exige **HTTPS** (o `localhost`). Solo `/piano/` tiene permiso de micrófono y MIDI; el resto del sitio no.
+- Para escuchar mejor: celular a 30–80 cm del piano, sala tranquila; si cuesta, sube la *sensibilidad* en Ajustes. Con piano digital, el cable USB-MIDI (Chrome en Android o computador) es lo más preciso.
+
+
 ## 🌐 Publicarla en internet
 
 La aplicación es un solo servidor Node.js sin dependencias externas y guarda todo en un archivo SQLite
@@ -109,6 +131,7 @@ src/auth.js            claves, sesiones, límite de intentos
 src/grades.js          promedios ponderados
 src/rut.js             validación de RUT
 public/                aplicación web (HTML, CSS, JS sin compilar) + PWA
+public/piano/          app para aprender piano (independiente, instalable)
 scripts/demo.js        datos de demostración
 test/                  pruebas automáticas (npm test)
 ```

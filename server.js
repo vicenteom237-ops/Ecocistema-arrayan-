@@ -134,9 +134,21 @@ async function handleApi(req, res, url) {
   }
 }
 
+// La app de piano necesita el micrófono (juego que escucha) y MIDI (piano digital por cable)
+const PIANO_HEADERS = {
+  ...SECURITY_HEADERS,
+  'Permissions-Policy': 'camera=(), microphone=(self), midi=(self), geolocation=()',
+};
+
 function serveStatic(req, res, url) {
-  let rel = decodeURIComponent(url.pathname);
-  if (rel === '/') rel = '/index.html';
+  let rel;
+  try { rel = decodeURIComponent(url.pathname); } catch { res.writeHead(400); res.end(); return; }
+  if (rel === '/piano') {
+    res.writeHead(301, { Location: '/piano/' });
+    res.end();
+    return;
+  }
+  if (rel.endsWith('/')) rel += 'index.html';
   const file = path.normalize(path.join(PUBLIC_DIR, rel));
   if (!file.startsWith(PUBLIC_DIR + path.sep)) {
     res.writeHead(400);
@@ -146,20 +158,20 @@ function serveStatic(req, res, url) {
   fs.stat(file, (err, stat) => {
     if (err || !stat.isFile()) {
       // Aplicación de una sola página: cualquier ruta desconocida sin extensión vuelve a index.html
-      if (!path.extname(rel)) return sendFile(res, path.join(PUBLIC_DIR, 'index.html'), 'no-cache');
+      if (!path.extname(rel) && !rel.startsWith('/piano/')) return sendFile(res, path.join(PUBLIC_DIR, 'index.html'), 'no-cache');
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('No encontrado');
       return;
     }
     const ext = path.extname(file);
-    const cache = ext === '.html' || rel === '/sw.js' || ext === '.webmanifest' ? 'no-cache' : 'public, max-age=3600';
-    sendFile(res, file, cache);
+    const cache = ext === '.html' || path.basename(rel) === 'sw.js' || ext === '.webmanifest' ? 'no-cache' : 'public, max-age=3600';
+    sendFile(res, file, cache, rel.startsWith('/piano/') ? PIANO_HEADERS : SECURITY_HEADERS);
   });
 }
 
-function sendFile(res, file, cache) {
+function sendFile(res, file, cache, headers = SECURITY_HEADERS) {
   res.writeHead(200, {
-    ...SECURITY_HEADERS,
+    ...headers,
     'Content-Type': MIME[path.extname(file)] || 'application/octet-stream',
     'Cache-Control': cache,
   });

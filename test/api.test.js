@@ -157,3 +157,18 @@ test('no se puede eliminar la última cuenta de dirección', async () => {
   const r = await admin('PUT', `/api/users/${me.id}`, { role: 'profesor' });
   assert.equal(r.status, 400);
 });
+
+test('la app de piano se sirve en /piano/ con permiso de micrófono', async () => {
+  const redir = await fetch(BASE + '/piano', { redirect: 'manual' });
+  assert.equal(redir.status, 301);
+  assert.equal(redir.headers.get('location'), '/piano/');
+  const res = await fetch(BASE + '/piano/');
+  assert.equal(res.status, 200);
+  assert.match(await res.text(), /Piano Arrayán/);
+  assert.match(res.headers.get('permissions-policy'), /microphone=\(self\)/);
+  const js = await fetch(BASE + '/piano/piano.js');
+  assert.equal(js.status, 200);
+  // El resto del sitio sigue sin acceso al micrófono
+  const home = await fetch(BASE + '/');
+  assert.match(home.headers.get('permissions-policy'), /microphone=\(\)/);
+});

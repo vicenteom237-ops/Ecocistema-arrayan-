@@ -1,0 +1,1570 @@
+'use strict';
+/* Piano Arrayán — profesor de piano de bolsillo (3 a 20 años).
+   Sin dependencias: Web Audio (sonido y micrófono), Web MIDI y localStorage. */
+(() => {
+  // ───────────────────────── Utilidades ─────────────────────────
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  const rnd = (n) => Math.floor(Math.random() * n);
+  const pick = (a) => a[rnd(a.length)];
+  const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const dayOfYear = () => { const d = new Date(); return Math.floor((d - new Date(d.getFullYear(), 0, 0)) / 864e5); };
+  const VIEW = $('#view');
+  const ICON = {
+    play: '<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg>',
+    stop: '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>',
+    back: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>',
+    ear: '<svg viewBox="0 0 24 24"><path d="M6 9a6 6 0 1 1 12 0c0 4-4 5-4 9a3 3 0 0 1-6 0"/><path d="M10 9a2 2 0 1 1 4 0"/></svg>',
+    mic: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
+    drum: '<svg viewBox="0 0 24 24"><ellipse cx="12" cy="8" rx="8" ry="3"/><path d="M4 8v8c0 1.7 3.6 3 8 3s8-1.3 8-3V8M3 3l7 5M21 3l-7 5"/></svg>',
+    eye: '<svg viewBox="0 0 24 24"><path d="M3 12s3-6 9-6 9 6 9 6-3 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.5"/></svg>',
+    metro: '<svg viewBox="0 0 24 24"><path d="M9 3h6l4 18H5z"/><path d="M12 16l5-9"/></svg>',
+    tune: '<svg viewBox="0 0 24 24"><path d="M4 18a8 8 0 0 1 16 0"/><path d="M12 18l4-6"/></svg>',
+    chart: '<svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
+    book: '<svg viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2zM4 5v16"/></svg>',
+    gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>',
+    keys: '<svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M7 5v14M12 5v14M17 5v14"/></svg>',
+    note: '<svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
+    hint: '<svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/></svg>',
+    pause: '<svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>',
+    redo: '<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 3-6.2L4 8M4 3v5h5"/></svg>',
+  };
+
+  // ───────────────────────── Datos guardados ─────────────────────────
+  const KEY = 'pianoArrayan.v1';
+  const defaults = () => ({ profiles: [], cur: null, welcomed: false, settings: { names: 'sol', colors: true, octaveFree: true, sens: 0.55, latency: 0.07, volume: 0.8, input: 'mic' } });
+  let S = defaults();
+  try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && Array.isArray(d.profiles)) S = { ...defaults(), ...d, settings: { ...defaults().settings, ...(d.settings || {}) } }; } catch { /* sin almacenamiento */ }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* sin almacenamiento */ } };
+  const newProfile = (name, age, color) => ({ id: 'p' + Date.now().toString(36) + rnd(1e4), name, age, color, xp: 0, minutes: {}, done: {}, best: {}, ear: {}, read: {}, rhythm: {}, created: today() });
+  const guest = newProfile('Invitado', 8, '#6b5b95');
+  guest.id = 'guest';
+  const P = () => S.profiles.find((p) => p.id === S.cur) || guest;
+  const stageOf = (age) => (age <= 5 ? 0 : age <= 8 ? 1 : age <= 12 ? 2 : age <= 16 ? 3 : 4);
+  const GOAL_MIN = [10, 15, 25, 40, 60];
+  const COLORS = ['#c8322b', '#2a5bd7', '#1d8048', '#8e44ad', '#d35400', '#16808a', '#b03a6f', '#5b6b2f'];
+
+  // Minutos de práctica: cuenta mientras hay actividad musical reciente
+  const Practice = {
+    last: 0,
+    touch() { this.last = Date.now(); },
+    init() {
+      setInterval(() => {
+        if (document.hidden || Date.now() - this.last > 20000) return;
+        const p = P(); const d = today();
+        p.minutes[d] = (p.minutes[d] || 0) + 5 / 60;
+        save();
+      }, 5000);
+    },
+  };
+  const minutesToday = (p = P()) => Math.round(p.minutes[today()] || 0);
+  function streak(p = P()) {
+    let n = 0; const d = new Date();
+    if (!(p.minutes[today()] >= 1)) d.setDate(d.getDate() - 1);
+    for (;;) {
+      const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      if ((p.minutes[k] || 0) >= 1) { n++; d.setDate(d.getDate() - 1); } else break;
+    }
+    return n;
+  }
+  const levelOf = (xp) => Math.floor(Math.sqrt(xp / 40)) + 1;
+
+  // ───────────────────────── Teoría musical ─────────────────────────
+  const SOL = ['Do', 'Do♯', 'Re', 'Re♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'];
+  const SOLB = ['Do', 'Re♭', 'Re', 'Mi♭', 'Mi', 'Fa', 'Sol♭', 'Sol', 'La♭', 'La', 'Si♭', 'Si'];
+  const EN = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+  const ENB = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B'];
+  const LET_SOL = ['Do', 'Re', 'Mi', 'Fa', 'Sol', 'La', 'Si'];
+  const LET_EN = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+  const NAT = [0, 2, 4, 5, 7, 9, 11];
+  const ACC = { '-2': '𝄫', '-1': '♭', 0: '', 1: '♯', 2: '𝄪' };
+  const pc = (m) => ((m % 12) + 12) % 12;
+  const isBlack = (m) => [1, 3, 6, 8, 10].includes(pc(m));
+  const octOf = (m) => Math.floor(m / 12) - 1;
+  const nm = (m, flat = false) => (S.settings.names === 'en' ? (flat ? ENB : EN) : (flat ? SOLB : SOL))[pc(m)];
+  const nmo = (m, flat) => nm(m, flat) + octOf(m);
+  const letterName = (l, a) => (S.settings.names === 'en' ? LET_EN : LET_SOL)[l] + ACC[a];
+  // Tónicas tal como se escriben (letra + alteración)
+  const TONIC = [[0, 0], [1, -1], [1, 0], [2, -1], [2, 0], [3, 0], [3, 1], [4, 0], [5, -1], [5, 0], [6, -1], [6, 0]];
+  const tonicName = (t) => letterName(TONIC[t][0], TONIC[t][1]);
+  const keyFlat = (t) => [1, 3, 5, 8, 10].includes(t);
+  const LETTER_PC = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6];
+  const PC_COLORS = ['#e5383b', '#f77f00', '#e9b500', '#2bb24c', '#1fa2d6', '#3a56d4', '#9b4dca'];
+  const pcColor = (m) => PC_COLORS[LETTER_PC[pc(m)]];
+  const tint = (hex, a) => { const n = parseInt(hex.slice(1), 16); const c = [n >> 16, (n >> 8) & 255, n & 255].map((x) => Math.round(x + (255 - x) * a)); return '#' + c.map((x) => x.toString(16).padStart(2, '0')).join(''); };
+  const spellDefault = (m, flat) => { const p = pc(m); if (!isBlack(m)) return { m, l: NAT.indexOf(p), a: 0 }; return flat ? { m, l: NAT.indexOf(p + 1), a: -1 } : { m, l: NAT.indexOf(p - 1), a: 1 }; };
+  // Deletrea una escala de 7 notas (una letra por grado)
+  function spellSeq(t, iv, steps, base = 60) {
+    const [tl, ta] = TONIC[t];
+    return iv.map((x, i) => {
+      const m = base + t + x; const l = (tl + steps[i]) % 7;
+      let a = pc(m) - NAT[l]; if (a > 6) a -= 12; if (a < -6) a += 12;
+      return { m, l, a: Math.abs(a) <= 2 ? a : ta };
+    });
+  }
+  const SCALES = {
+    mayor: { n: 'Mayor', iv: [0, 2, 4, 5, 7, 9, 11], f: 'T – T – S – T – T – T – S' },
+    menor: { n: 'Menor natural', iv: [0, 2, 3, 5, 7, 8, 10], f: 'T – S – T – T – S – T – T' },
+    armonica: { n: 'Menor armónica', iv: [0, 2, 3, 5, 7, 8, 11], f: 'T – S – T – T – S – T½ – S' },
+    melodica: { n: 'Menor melódica', iv: [0, 2, 3, 5, 7, 9, 11], f: 'T – S – T – T – T – T – S (al subir)' },
+    pentaM: { n: 'Pentatónica mayor', iv: [0, 2, 4, 7, 9], f: 'Mayor sin 4.º ni 7.º grado' },
+    pentam: { n: 'Pentatónica menor', iv: [0, 3, 5, 7, 10], f: 'Menor sin 2.º ni 6.º grado' },
+    blues: { n: 'Blues', iv: [0, 3, 5, 6, 7, 10], f: 'Pentatónica menor + ♭5 (blue note)' },
+    dorico: { n: 'Dórico', iv: [0, 2, 3, 5, 7, 9, 10], f: 'Menor con 6.ª mayor' },
+    frigio: { n: 'Frigio', iv: [0, 1, 3, 5, 7, 8, 10], f: 'Menor con 2.ª menor' },
+    lidio: { n: 'Lidio', iv: [0, 2, 4, 6, 7, 9, 11], f: 'Mayor con 4.ª aumentada' },
+    mixolidio: { n: 'Mixolidio', iv: [0, 2, 4, 5, 7, 9, 10], f: 'Mayor con 7.ª menor' },
+    locrio: { n: 'Locrio', iv: [0, 1, 3, 5, 6, 8, 10], f: 'Menor con 2.ª y 5.ª disminuidas' },
+    cromatica: { n: 'Cromática', iv: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], f: 'Todos los semitonos' },
+  };
+  const CHORDS = {
+    M: { n: 'Mayor', iv: [0, 4, 7], st: [0, 2, 4], s: '' },
+    m: { n: 'Menor', iv: [0, 3, 7], st: [0, 2, 4], s: 'm' },
+    dim: { n: 'Disminuido', iv: [0, 3, 6], st: [0, 2, 4], s: '°' },
+    aug: { n: 'Aumentado', iv: [0, 4, 8], st: [0, 2, 4], s: '+' },
+    sus2: { n: 'Sus2', iv: [0, 2, 7], st: [0, 1, 4], s: 'sus2' },
+    sus4: { n: 'Sus4', iv: [0, 5, 7], st: [0, 3, 4], s: 'sus4' },
+    7: { n: 'Séptima de dominante', iv: [0, 4, 7, 10], st: [0, 2, 4, 6], s: '7' },
+    maj7: { n: 'Séptima mayor', iv: [0, 4, 7, 11], st: [0, 2, 4, 6], s: 'maj7' },
+    m7: { n: 'Menor séptima', iv: [0, 3, 7, 10], st: [0, 2, 4, 6], s: 'm7' },
+    m7b5: { n: 'Semidisminuido', iv: [0, 3, 6, 10], st: [0, 2, 4, 6], s: 'm7♭5' },
+    dim7: { n: 'Disminuido 7.ª', iv: [0, 3, 6, 9], st: [0, 2, 4, 6], s: '°7' },
+  };
+  const PROGS = {
+    clasica: { n: 'I – IV – V – I (cadencia perfecta)', c: [[0, 'M'], [5, 'M'], [7, 'M'], [0, 'M']] },
+    pop: { n: 'I – V – vi – IV (pop)', c: [[0, 'M'], [7, 'M'], [9, 'm'], [5, 'M']] },
+    menor: { n: 'i – iv – V – i (menor)', c: [[0, 'm'], [5, 'm'], [7, 'M'], [0, 'm']] },
+    jazz: { n: 'ii – V – I (jazz)', c: [[2, 'm7'], [7, '7'], [0, 'maj7'], [0, 'maj7']] },
+    canon: { n: 'Canon: I–V–vi–iii–IV–I–IV–V', c: [[0, 'M'], [7, 'M'], [9, 'm'], [4, 'm'], [5, 'M'], [0, 'M'], [5, 'M'], [7, 'M']] },
+    blues: { n: 'Blues de 12 compases', c: [[0, '7'], [0, '7'], [0, '7'], [0, '7'], [5, '7'], [5, '7'], [0, '7'], [0, '7'], [7, '7'], [5, '7'], [0, '7'], [7, '7']] },
+  };
+  // Digitación estándar de escalas mayores (una octava, subiendo)
+  const FING = {
+    0: ['12312345', '54321321'], 7: ['12312345', '54321321'], 2: ['12312345', '54321321'], 9: ['12312345', '54321321'],
+    4: ['12312345', '54321321'], 11: ['12312345', '43214321'], 6: ['23412312', '43213214'], 1: ['23123412', '32143213'],
+    8: ['34123123', '32143213'], 3: ['31234123', '32143213'], 10: ['41231234', '32143213'], 5: ['12341234', '54321321'],
+  };
+  const DEG = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
+  const INTERVALS = [
+    { s: 1, n: '2.ª menor' }, { s: 2, n: '2.ª mayor' }, { s: 3, n: '3.ª menor' }, { s: 4, n: '3.ª mayor' }, { s: 5, n: '4.ª justa' }, { s: 6, n: 'Tritono' },
+    { s: 7, n: '5.ª justa' }, { s: 8, n: '6.ª menor' }, { s: 9, n: '6.ª mayor' }, { s: 10, n: '7.ª menor' }, { s: 11, n: '7.ª mayor' }, { s: 12, n: '8.ª justa' },
+  ];
+  const tempoName = (b) => (b < 50 ? 'Largo' : b < 66 ? 'Adagio' : b < 80 ? 'Andante' : b < 100 ? 'Moderato' : b < 140 ? 'Allegro' : b < 170 ? 'Vivace' : 'Presto');
+
+  // ───────────────────────── Canciones (dominio público) ─────────────────────────
+  const SONGS = [
+    { id: 'dorremi', n: 'Do–Re–Mi en 5 dedos', by: 'Ejercicio', lvl: 1, age: '3+', bpm: 72, meter: 4, key: 0,
+      tip: 'Mano derecha en posición de Do: pulgar (1) en Do, un dedo por tecla. Canta el nombre de cada nota mientras tocas.',
+      s: 'C4 D4 E4-2 | E4 D4 C4-2 | C4 D4 E4 F4 | G4-4 | G4 F4 E4 D4 | C4-4' },
+    { id: 'estrellita', n: 'Estrellita, ¿dónde estás?', by: 'Tradicional', lvl: 1, age: '4+', bpm: 84, meter: 4, key: 0,
+      tip: 'Dedos: Do=1, Sol=5, La=5 estirando… o mueve la mano. Las notas repetidas se tocan con el mismo dedo, soltando la tecla entre una y otra.',
+      s: 'C4 C4 G4 G4 | A4 A4 G4-2 | F4 F4 E4 E4 | D4 D4 C4-2 | G4 G4 F4 F4 | E4 E4 D4-2 | G4 G4 F4 F4 | E4 E4 D4-2 | C4 C4 G4 G4 | A4 A4 G4-2 | F4 F4 E4 E4 | D4 D4 C4-2' },
+    { id: 'mary', n: 'Mary tenía un corderito', by: 'Tradicional', lvl: 1, age: '5+', bpm: 92, meter: 4, key: 0,
+      tip: 'Solo usa Do, Re, Mi y Sol: dedos 1, 2, 3 y 5 de la mano derecha.',
+      s: 'E4-1.5 D4-.5 C4 D4 | E4 E4 E4-2 | D4 D4 D4-2 | E4 G4 G4-2 | E4-1.5 D4-.5 C4 D4 | E4 E4 E4 E4 | D4 D4 E4 D4 | C4-4' },
+    { id: 'escala', n: 'Escala de Do mayor', by: 'Técnica', lvl: 2, age: '6+', bpm: 72, meter: 4, key: 0,
+      tip: 'Digitación MD: 1-2-3, pasa el pulgar por debajo a Fa, 1-2-3-4-5. Al bajar, el dedo 3 cruza sobre el pulgar.',
+      s: 'C4 D4 E4 F4 | G4 A4 B4 C5 | C5 B4 A4 G4 | F4 E4 D4 C4 | C4-4' },
+    { id: 'martinillo', n: 'Martinillo (Frère Jacques)', by: 'Tradicional francesa', lvl: 2, age: '6+', bpm: 96, meter: 4, key: 0,
+      tip: 'Las corcheas (Sol-La-Sol-Fa) se tocan el doble de rápido: di «ti-ti ti-ti».',
+      s: 'C4 D4 E4 C4 | C4 D4 E4 C4 | E4 F4 G4-2 | E4 F4 G4-2 | G4-.5 A4-.5 G4-.5 F4-.5 E4 C4 | G4-.5 A4-.5 G4-.5 F4-.5 E4 C4 | C4 G3 C4-2 | C4 G3 C4-2' },
+    { id: 'himno', n: 'Himno a la alegría', by: 'L. v. Beethoven', lvl: 2, age: '6+', bpm: 100, meter: 4, key: 0,
+      tip: 'Posición de Do. Fíjate en la nota con puntillo al final de cada frase: dura una negra y media.',
+      s: 'E4 E4 F4 G4 | G4 F4 E4 D4 | C4 C4 D4 E4 | E4-1.5 D4-.5 D4-2 | E4 E4 F4 G4 | G4 F4 E4 D4 | C4 C4 D4 E4 | D4-1.5 C4-.5 C4-2' },
+    { id: 'santos', n: 'Cuando los santos (Saints)', by: 'Espiritual tradicional', lvl: 3, age: '8+', bpm: 108, meter: 4, pickup: 0, key: 0,
+      tip: 'Siente el silencio inicial de cada frase: cuenta «1» y entra en el «2».',
+      s: 'R-1 C4 E4 F4 | G4-4 | R-1 C4 E4 F4 | G4-4 | R-1 C4 E4 F4 | G4-2 E4-2 | C4-2 E4-2 | D4-4 | R-1 E4 E4 D4 | C4-3 C4 | E4-2 G4-2 | G4 F4-3 | R-1 E4 F4 G4 | E4-2 C4-2 | D4-2 C4-2 | C4-4' },
+    { id: 'cumple', n: 'Cumpleaños feliz', by: 'Tradicional', lvl: 3, age: '7+', bpm: 96, meter: 3, pickup: 1, key: 0,
+      tip: 'Compás de 3/4: cuenta «1-2-3». Empieza en anacrusa (antes del primer tiempo fuerte).',
+      s: 'G4-.75 G4-.25 | A4 G4 C5 | B4-2 G4-.75 G4-.25 | A4 G4 D5 | C5-2 G4-.75 G4-.25 | G5 E5 C5 | B4 A4 F5-.75 F5-.25 | E5 C5 D5 | C5-3' },
+    { id: 'cascabel', n: 'Cascabel (Jingle Bells)', by: 'J. Pierpont', lvl: 3, age: '7+', bpm: 112, meter: 4, key: 0,
+      tip: 'Muchas notas repetidas: deja que la tecla suba entre cada Mi para que suene de nuevo.',
+      s: 'E4 E4 E4-2 | E4 E4 E4-2 | E4 G4 C4-1.5 D4-.5 | E4-4 | F4 F4 F4-1.5 F4-.5 | F4 E4 E4 E4-.5 E4-.5 | E4 D4 D4 E4 | D4-2 G4-2 | E4 E4 E4-2 | E4 E4 E4-2 | E4 G4 C4-1.5 D4-.5 | E4-4 | F4 F4 F4-1.5 F4-.5 | F4 E4 E4 E4-.5 E4-.5 | G4 G4 F4 D4 | C4-4' },
+    { id: 'minueto', n: 'Minueto en Sol', by: 'C. Petzold (Cuaderno de A. M. Bach)', lvl: 4, age: '10+', bpm: 104, meter: 3, key: 7,
+      tip: 'Fa sostenido en la armadura. Toca las corcheas ligadas (legato) y la primera negra de cada compás un poco más marcada.',
+      s: 'D5 G4-.5 A4-.5 B4-.5 C5-.5 | D5 G4 G4 | E5 C5-.5 D5-.5 E5-.5 F#5-.5 | G5 G4 G4 | C5 D5-.5 C5-.5 B4-.5 A4-.5 | B4 C5-.5 B4-.5 A4-.5 G4-.5 | F#4 G4-.5 A4-.5 B4-.5 G4-.5 | A4-3' },
+    { id: 'elisa', n: 'Para Elisa (inicio)', by: 'L. v. Beethoven', lvl: 5, age: '12+', bpm: 88, meter: 3, pickup: 1, key: 9,
+      tip: 'Mi–Re♯ se alternan con dedos 4-3 (o 5-4). Mantén la muñeca suelta y el sonido suave (pianissimo).',
+      s: 'E5-.5 D#5-.5 | E5-.5 D#5-.5 E5-.5 B4-.5 D5-.5 C5-.5 | A4 R-.5 C4-.5 E4-.5 A4-.5 | B4 R-.5 E4-.5 G#4-.5 B4-.5 | C5 R-.5 E4-.5 E5-.5 D#5-.5 | E5-.5 D#5-.5 E5-.5 B4-.5 D5-.5 C5-.5 | A4 R-.5 C4-.5 E4-.5 A4-.5 | B4 R-.5 E4-.5 C5-.5 B4-.5 | A4-2' },
+  ];
+  function parseSong(str) {
+    const out = []; let t = 0;
+    for (const tok of str.split(/\s+/)) {
+      if (!tok || tok === '|') continue;
+      const [nameRaw, durRaw] = tok.split('-');
+      const d = durRaw ? parseFloat(durRaw) : 1;
+      if (nameRaw !== 'R') {
+        const mm = /^([A-G])(#|b)?(\d)$/.exec(nameRaw);
+        if (mm) {
+          const base = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[mm[1]] + (mm[2] === '#' ? 1 : mm[2] === 'b' ? -1 : 0);
+          out.push({ m: base + (Number(mm[3]) + 1) * 12, t, d });
+        }
+      }
+      t += d;
+    }
+    return out;
+  }
+
+  // ───────────────────────── Ruta pedagógica por edades ─────────────────────────
+  const STAGES = [
+    { n: 'Semillas musicales', ages: '3 a 5 años', color: '#d9480f', min: 10,
+      d: 'Aprender por imitación y juego (Suzuki, Orff, Dalcroze): escuchar, cantar, moverse y explorar el teclado antes de leer.',
+      goals: ['Distinguir agudo y grave', 'Reconocer grupos de 2 y 3 teclas negras', 'Conocer los números de los dedos', 'Encontrar Do en todo el teclado', 'Llevar el pulso con palmas'],
+      lessons: [
+        { id: 's1', t: 'Agudo y grave', d: 'Hacia la derecha el piano «sube» (agudo, como un pajarito); hacia la izquierda «baja» (grave, como un oso). Primero se escucha y se mueve el cuerpo; luego se toca.', how: ['El adulto toca una nota aguda o grave; el niño se estira (agudo) o se agacha (grave).', 'El niño toca un «oso» y un «pajarito» en su piano.', 'Juega «¿Agudo o grave?» en la app.'], adult: 'Sesiones de 5 a 10 minutos. Detente cuando aún está divertido: así querrá volver.', act: { r: 'oido', p: { mode: 'altura' } } },
+        { id: 's2', t: 'Familias de teclas negras', d: 'Las teclas negras vienen en grupos de dos y de tres. Son el mapa del piano: con ellas encontramos cualquier nota.', how: ['Toca todos los grupos de 2 negras con los dedos 2 y 3, de abajo hacia arriba.', 'Haz lo mismo con los grupos de 3 (dedos 2-3-4).', 'Toca con el puño cerrado los grupos de 3 (¡sin miedo!).'], adult: 'Celebra cada descubrimiento. A esta edad el error no existe: es exploración.', act: { r: 'teclado', p: { mode: 'find', pcs: [1, 3, 6, 8, 10] } } },
+        { id: 's3', t: 'Mis dedos tienen número', d: 'Pulgar = 1, índice = 2, medio = 3, anular = 4, meñique = 5, en las dos manos. Así se leen las digitaciones.', how: ['Juego «manos mágicas»: el adulto dice un número y el niño mueve ese dedo.', 'Dibuja tus manos en papel y escribe los números.', 'Toca en una tecla cada dedo, del 1 al 5, con cada mano.'], adult: 'Revisa que la mano esté redonda, como sosteniendo una pelota pequeña o una burbuja.', act: { r: 'teclado', p: { mode: 'free' } } },
+        { id: 's4', t: 'Encontrar Do', d: 'Do vive justo a la izquierda del grupo de dos teclas negras. El Do del medio (Do central, con punto rojo) es nuestra casa.', how: ['Busca todos los Do del piano, de grave a agudo.', 'Toca el Do central con el dedo 1 de la mano derecha y luego de la izquierda.', 'Canta «Do» cada vez que lo tocas.'], adult: 'Coloca una calcomanía en el Do central del piano real.', act: { r: 'teclado', p: { mode: 'find', pcs: [0] } } },
+        { id: 's5', t: 'Ta y ti-ti', d: 'Método Kodály: el pulso se dice «ta» (negra) y dos sonidos rápidos «ti-ti» (corcheas). Primero con palmas, luego en el piano.', how: ['Camina por la sala diciendo «ta, ta, ta, ta».', 'Aplaude los ritmos de la app y repítelos.', 'Toca el ritmo en una tecla.'], adult: 'Di las sílabas en voz alta junto al niño.', act: { r: 'ritmo', p: { level: 1 } } },
+        { id: 's6', t: 'Mi primera canción', d: 'Tres a cinco notas con la mano derecha en posición de Do: Do (1), Re (2), Mi (3), Fa (4), Sol (5).', how: ['Escucha la canción primero.', 'Pon el celular en el atril, toca en tu piano y deja que la app escuche.', 'En modo «Aprender» la app espera cada nota: sin apuro.'], adult: 'Tocad juntos: el adulto canta los nombres de las notas.', act: { r: 'juego', p: { song: 'dorremi', mode: 'espera' } } },
+        { id: 's7', t: 'Estrellita en el piano', d: 'La primera canción completa. Tiene saltos (Do a Sol) y notas repetidas.', how: ['Aprende la primera frase (hasta el Sol largo).', 'Luego la segunda (Fa Fa Mi Mi Re Re Do).', 'Une las frases con la app escuchando.'], adult: 'Dos estrellas ya es un gran logro. Felicita el esfuerzo, no solo el resultado.', act: { r: 'juego', p: { song: 'estrellita', mode: 'espera' } } },
+      ] },
+    { n: 'Primeros pasos', ages: '6 a 8 años', color: '#c2255c', min: 15,
+      d: 'Postura, posición de Do con ambas manos y comienzo de la lectura en clave de Sol y de Fa (enfoque tipo Faber, Alfred, Bastien).',
+      goals: ['Postura correcta y mano redonda', 'Posición de Do con las dos manos', 'Leer Do central a Sol en ambas claves', 'Negra, blanca y redonda', 'Tocar 3 canciones completas'],
+      lessons: [
+        { id: 'p1', t: 'Postura y mano redonda', d: 'Sentado al borde del banco, espalda recta, codos a la altura de las teclas, pies apoyados (usa un cajón si no llegan). Dedos curvos, tocando con la yema; muñeca ni caída ni levantada.', how: ['Deja caer los brazos sueltos y luego llévalos al teclado.', 'Toca Do-Re-Mi-Fa-Sol revisando que no se «quiebre» la primera falange.', 'Repite con la mano izquierda (5 en Do bajo).'], adult: 'Una foto de perfil ayuda a que el niño vea su postura.', act: { r: 'teclado', p: { mode: 'find', pcs: [0, 2, 4, 5, 7] } } },
+        { id: 'p2', t: 'Posición de Do', d: 'Mano derecha: dedo 1 en Do central. Mano izquierda: dedo 5 en el Do de abajo. Cada dedo cuida una tecla.', how: ['Toca 1-2-3-4-5 y vuelve con cada mano.', 'Toca «Do-Re-Mi en 5 dedos».', 'Prueba con mano izquierda la misma canción una octava más abajo.'], adult: 'Pídele que diga el nombre de la nota en voz alta.', act: { r: 'juego', p: { song: 'dorremi', mode: 'espera' } } },
+        { id: 'p3', t: 'Pentagrama y clave de Sol', d: 'El pentagrama tiene 5 líneas y 4 espacios. La clave de Sol enrolla la segunda línea: ahí vive Sol. El Do central está en una línea adicional abajo.', how: ['Nombra líneas (Mi-Sol-Si-Re-Fa) y espacios (Fa-La-Do-Mi).', 'Juega lectura nivel 1 en clave de Sol.', 'Toca en tu piano cada nota que aparezca.'], adult: 'Cinco minutos de lectura diaria valen más que media hora el fin de semana.', act: { r: 'lectura', p: { clef: 'sol', level: 1 } } },
+        { id: 'p4', t: 'Clave de Fa', d: 'La clave de Fa marca la cuarta línea con sus dos puntos: ahí vive Fa. La usa la mano izquierda.', how: ['Nombra líneas (Sol-Si-Re-Fa-La) y espacios (La-Do-Mi-Sol).', 'Juega lectura nivel 1 en clave de Fa.'], adult: 'Alterna clave de Sol y de Fa en días distintos.', act: { r: 'lectura', p: { clef: 'fa', level: 1 } } },
+        { id: 'p5', t: 'Negra, blanca y redonda', d: 'Negra = 1 tiempo («ta»), blanca = 2 («ta-a»), redonda = 4 («ta-a-a-a»). El silencio de negra se dice «sh».', how: ['Aplaude y di las sílabas.', 'Juega ritmo nivel 2.', 'Toca el ritmo en tu piano con la app escuchando.'], adult: 'Marca el pulso con el pie mientras el niño aplaude.', act: { r: 'ritmo', p: { level: 2 } } },
+        { id: 'p6', t: 'Mary tenía un corderito', d: 'Canción en posición de Do con notas repetidas y un salto a Sol.', how: ['Escucha y canta.', 'Toca en modo Aprender hasta lograr 2 estrellas.', 'Luego intenta el modo Desafío (a tempo).'], adult: 'Si se frustra, baja el tempo: la precisión va antes que la velocidad.', act: { r: 'juego', p: { song: 'mary', mode: 'espera' } } },
+        { id: 'p7', t: 'Himno a la alegría', d: 'Beethoven en cinco dedos. Aparecen la negra con puntillo y la corchea.', how: ['Aprende por frases de 2 compases.', 'Cuenta «1 - 2 - 3 y 4» en la nota con puntillo.', 'Toca con la app escuchando.'], adult: 'Pídele que te dé un «concierto» al final de la semana.', act: { r: 'juego', p: { song: 'himno', mode: 'espera' } } },
+        { id: 'p8', t: '¿Qué nota escuchas?', d: 'Entrenar el oído: reconocer Do, Re, Mi, Fa y Sol comparándolas con Do.', how: ['Escucha el Do de referencia y luego la nota misteriosa.', 'Cántala antes de responder.', 'Responde en el teclado.'], adult: 'Canten juntos: la voz es el primer instrumento.', act: { r: 'oido', p: { mode: 'nota', level: 1 } } },
+      ] },
+    { n: 'Exploradores', ages: '9 a 12 años', color: '#5f3dc4', min: 25,
+      d: 'Escalas con paso del pulgar, tríadas, manos juntas y nuevas tonalidades. Se lee con fluidez y se cuida la calidad del sonido.',
+      goals: ['Escalas mayores de 1 octava con digitación', 'Tríadas mayores y menores', 'Compases de 2/4, 3/4 y 4/4', 'Corcheas y silencios', 'Tocar en Do, Sol y Fa mayor'],
+      lessons: [
+        { id: 'e1', t: 'Escala de Do con paso del pulgar', d: 'Mano derecha: 1-2-3, el pulgar pasa por debajo hasta Fa, 1-2-3-4-5. Mano izquierda: 5-4-3-2-1, el 3 cruza por encima hasta La, 3-2-1.', how: ['Practica solo el paso del pulgar (Mi-Fa) 10 veces lento.', 'Toca la escala con metrónomo a 60.', 'Toca la escala con la app escuchando.'], adult: 'El codo no debe saltar al pasar el pulgar: la mano viaja horizontal.', act: { r: 'teclado', p: { mode: 'scale', t: 0, s: 'mayor', hand: 'R' } } },
+        { id: 'e2', t: 'Tonos y semitonos', d: 'Semitono = tecla vecina. Tono = dos semitonos. Toda escala mayor sigue la fórmula T-T-S-T-T-T-S; por eso Sol mayor necesita Fa♯.', how: ['Construye Sol mayor en el teclado con la fórmula.', 'Compara con Do mayor: ¿qué nota cambia?', 'Toca la escala de Re mayor (2 sostenidos).'], adult: 'Pregunta «¿por qué?»: entender la regla vale más que memorizar.', act: { r: 'teclado', p: { mode: 'scale', t: 7, s: 'mayor', hand: 'R' } } },
+        { id: 'e3', t: 'Tríadas mayores y menores', d: 'Una tríada se forma saltando una tecla blanca: 1-3-5. Mayor suena luminosa (3.ª mayor + 3.ª menor); menor suena melancólica (3.ª menor + 3.ª mayor).', how: ['Toca Do mayor (Do-Mi-Sol) y Do menor (Do-Mi♭-Sol).', 'Toca las tríadas sobre cada nota de la escala de Do.', 'Juega «Acordes» en Oído.'], adult: 'Inventen historias: ¿este acorde es feliz o triste?', act: { r: 'teclado', p: { mode: 'chord', t: 0, c: 'M' } } },
+        { id: 'e4', t: 'Compás de 3/4', d: 'Tres tiempos por compás, el primero más fuerte: «UN-dos-tres». Es el compás del vals y del minueto.', how: ['Pon el metrónomo en 3/4 a 90 y cuenta.', 'Toca «Cumpleaños feliz» que empieza en anacrusa.'], adult: 'Bailen un vals: el cuerpo entiende el compás antes que la cabeza.', act: { r: 'juego', p: { song: 'cumple', mode: 'espera' } } },
+        { id: 'e5', t: 'Transponer: Martinillo en Sol', d: 'Transponer es tocar la misma melodía empezando en otra nota. La forma se mantiene; cambian las teclas.', how: ['Toca Martinillo en Do.', 'Cámbialo a Sol mayor en la app (Tonalidad).', 'Prueba en Fa mayor: aparece Si♭.'], adult: 'Transponer desarrolla el oído y la comprensión del teclado.', act: { r: 'juego', p: { song: 'martinillo', mode: 'espera', tr: 7 } } },
+        { id: 'e6', t: 'Corcheas y silencios', d: 'Las corcheas dividen el pulso en dos. Los silencios también se cuentan: la música respira.', how: ['Juega ritmo nivel 3.', 'Toca «Cuando los santos», que empieza con silencio.'], adult: 'Contad en voz alta «1 y 2 y 3 y 4 y».', act: { r: 'ritmo', p: { level: 3 } } },
+        { id: 'e7', t: 'Líneas adicionales', d: 'Por encima y por debajo del pentagrama se agregan líneas cortas. Aprende las notas guía: Do central, Do agudo (2 líneas arriba) y Do grave.', how: ['Juega lectura nivel 3 en ambas claves.', 'Usa las notas guía para calcular las demás por saltos.'], adult: 'Lectura diaria de 5 minutos, siempre.', act: { r: 'lectura', p: { clef: 'ambas', level: 3 } } },
+      ] },
+    { n: 'Intérprete', ages: '13 a 16 años', color: '#1864ab', min: 40,
+      d: 'Técnica sistemática (escalas, arpegios, Hanon y Czerny), armonía funcional y repertorio barroco y clásico con estilo.',
+      goals: ['Las 12 escalas mayores y menores', 'Círculo de quintas y armaduras', 'Cadencias e inversiones', 'Repertorio: Bach, Clementi, Beethoven', 'Lectura a primera vista diaria'],
+      lessons: [
+        { id: 'i1', t: 'Círculo de quintas', d: 'Cada quinta hacia arriba suma un sostenido (Sol, Re, La, Mi, Si, Fa♯); cada quinta hacia abajo suma un bemol (Fa, Si♭, Mi♭, La♭, Re♭, Sol♭). Ordena la práctica de escalas.', how: ['Toca la escala del día siguiendo el círculo.', 'Aprende una tonalidad nueva por semana con su acorde de tónica.', 'Practica manos juntas a 2 octavas.'], adult: 'Una escala nueva por semana = las 24 en medio año.', act: { r: 'teclado', p: { mode: 'scale', t: 2, s: 'mayor', hand: 'R' } } },
+        { id: 'i2', t: 'Tres escalas menores', d: 'Natural (eólica), armónica (7.º grado elevado: sensible) y melódica (6.º y 7.º elevados al subir). La relativa menor está una 3.ª menor por debajo de la mayor.', how: ['Toca La menor en sus tres formas.', 'Escucha la diferencia de color.', 'Encuentra la relativa menor de Sol mayor.'], adult: 'Pide que explique con sus palabras la diferencia.', act: { r: 'teclado', p: { mode: 'scale', t: 9, s: 'armonica', hand: 'R' } } },
+        { id: 'i3', t: 'Cadencia I–IV–V–I', d: 'La base de la armonía tonal: tónica (reposo), subdominante (alejamiento), dominante (tensión) y regreso. Con inversiones las manos se mueven poco.', how: ['Toca la progresión en Do con la mano izquierda.', 'Cámbiala a todas las tonalidades.', 'Acompaña «Himno a la alegría» con estos acordes.'], adult: 'Saber acompañar canciones es una de las habilidades más útiles.', act: { r: 'teclado', p: { mode: 'prog', t: 0, prog: 'clasica' } } },
+        { id: 'i4', t: 'Minueto en Sol (Petzold)', d: 'Barroco: articulación clara, negras algo separadas y corcheas ligadas. Fa♯ en la armadura.', how: ['Modo Aprender por frases de 2 compases.', 'Luego modo Desafío al 70% del tempo.', 'Sube 10% cada día que logres 3 estrellas.'], adult: 'Grábalo con el celular y escúchenlo juntos.', act: { r: 'juego', p: { song: 'minueto', mode: 'ritmo', tempo: 70 } } },
+        { id: 'i5', t: 'Para Elisa', d: 'Romántico temprano: sonido suave, mano suelta en el trino Mi–Re♯ y pedal de resonancia en los arpegios.', how: ['Practica el motivo Mi–Re♯ con 4-3 (o 5-4) hasta que salga regular.', 'Modo Aprender completo.', 'Modo Desafío al 60%.'], adult: 'Pide calidad de sonido, no velocidad.', act: { r: 'juego', p: { song: 'elisa', mode: 'espera' } } },
+        { id: 'i6', t: 'Intervalos de oído', d: 'Reconocer intervalos permite tocar de oído y entender la armonía. Asocia cada uno a una canción.', how: ['Juega Intervalos nivel 2.', 'Canta cada intervalo antes de responder.'], adult: 'Ejemplos: 4.ª justa = «Aquí viene la novia»; 5.ª justa = Estrellita (Do–Sol).', act: { r: 'oido', p: { mode: 'intervalo', level: 2 } } },
+        { id: 'i7', t: 'Técnica diaria', d: 'Rutina de 10 minutos: escalas y arpegios a 2 octavas, un ejercicio de Hanon y un estudio de Czerny. Siempre con metrónomo, subiendo de 4 en 4.', how: ['Metrónomo a 80, escala en corcheas.', 'Arpegio de la tónica, manos separadas y juntas.', 'Anota el tempo logrado cada día.'], adult: 'La constancia diaria vale más que sesiones largas ocasionales.', act: { r: 'metronomo', p: { bpm: 80, meter: 4, sub: 2 } } },
+      ] },
+    { n: 'Artista', ages: '17 a 20 años', color: '#087f5b', min: 60,
+      d: 'Armonía moderna, modos, improvisación, lectura avanzada y preparación de recitales, audiciones y exámenes (estilo ABRSM / Trinity / conservatorio).',
+      goals: ['Modos y acordes de séptima', 'ii–V–I en las 12 tonalidades', 'Improvisar sobre blues', 'Lectura a primera vista fluida', 'Preparar un recital de 15 minutos'],
+      lessons: [
+        { id: 'a1', t: 'Los modos', d: 'Siete modos sobre la escala mayor: jónico, dórico, frigio, lidio, mixolidio, eólico y locrio. Cada uno tiene su nota característica.', how: ['Toca Re dórico (teclas blancas desde Re).', 'Compáralo con Re menor natural: el Si natural es la clave.', 'Improvisa 1 minuto en cada modo sobre una nota pedal.'], adult: 'Escucha bandas sonoras: el lidio suena a fantasía, el frigio a flamenco.', act: { r: 'teclado', p: { mode: 'scale', t: 2, s: 'dorico' } } },
+        { id: 'a2', t: 'Acordes de séptima', d: 'maj7, 7 (dominante), m7, m7♭5 y °7. Son la base del jazz, el pop y la armonía romántica.', how: ['Construye los 5 tipos sobre Do.', 'Tócalos sobre cada grado de Do mayor (Imaj7, IIm7, IIIm7, IVmaj7, V7, VIm7, VIIø).'], adult: '—', act: { r: 'teclado', p: { mode: 'chord', t: 0, c: 'maj7' } } },
+        { id: 'a3', t: 'ii–V–I en todas las tonalidades', d: 'La progresión más importante del jazz. Con conducción de voces, las notas comunes se mantienen.', how: ['Tócala en Do con la app.', 'Recorre el círculo de quintas.', 'Mano izquierda: 3.ª y 7.ª; mano derecha: melodía.'], adult: '—', act: { r: 'teclado', p: { mode: 'prog', t: 0, prog: 'jazz' } } },
+        { id: 'a4', t: 'Blues e improvisación', d: '12 compases con I7, IV7 y V7. La escala de blues sobre la tónica funciona en toda la forma.', how: ['Escucha la progresión de blues en la app.', 'Improvisa con la escala de blues de Do.', 'Usa motivos cortos y repítelos (pregunta–respuesta).'], adult: '—', act: { r: 'teclado', p: { mode: 'prog', t: 0, prog: 'blues' } } },
+        { id: 'a5', t: 'Lectura a primera vista', d: 'Lee por grupos e intervalos, no nota a nota; mira siempre un compás adelante y nunca te detengas.', how: ['Lectura nivel 4 con alteraciones, contrarreloj.', 'Cada día lee algo nuevo y sencillo, sin repetir.'], adult: '—', act: { r: 'lectura', p: { clef: 'ambas', level: 4, timed: true } } },
+        { id: 'a6', t: 'Oído armónico avanzado', d: 'Reconocer cualidades de acordes (mayor, menor, disminuido, aumentado, séptimas) al instante.', how: ['Juega Acordes nivel 3.', 'Canta el arpegio de cada acorde.'], adult: '—', act: { r: 'oido', p: { mode: 'acorde', level: 3 } } },
+        { id: 'a7', t: 'Precisión de concierto', d: 'Tocar a tempo y sin errores en otra tonalidad demuestra dominio real de una obra.', how: ['Minueto en modo Desafío al 100%.', 'Luego transpórtalo a La mayor.', 'Grábate y evalúa: pulso, dinámica, articulación.'], adult: '—', act: { r: 'juego', p: { song: 'minueto', mode: 'ritmo', tempo: 100 } } },
+      ] },
+  ];
+  const ALL_LESSONS = STAGES.flatMap((s, si) => s.lessons.map((l) => ({ ...l, si })));
+  const ROUTINES = [
+    [['Agudo o grave', 2, 'oido', { mode: 'altura' }], ['Ritmo con palmas', 3, 'ritmo', { level: 1 }], ['Busca los Do', 2, 'teclado', { mode: 'find', pcs: [0] }], ['Una canción', 3, 'juego', { song: 'estrellita', mode: 'espera' }]],
+    [['5 dedos en Do', 3, 'teclado', { mode: 'find', pcs: [0, 2, 4, 5, 7] }], ['Lectura', 4, 'lectura', { clef: 'sol', level: 1 }], ['Ritmo', 3, 'ritmo', { level: 2 }], ['Canción', 5, 'juego', { song: 'himno', mode: 'espera' }]],
+    [['Escala del día', 5, 'teclado', 'escala'], ['Acordes', 5, 'teclado', 'acorde'], ['Lectura', 5, 'lectura', { clef: 'ambas', level: 2 }], ['Canción', 10, 'juego', { song: 'cumple', mode: 'espera' }]],
+    [['Escala y arpegio del día', 10, 'teclado', 'escala'], ['Primera vista', 8, 'lectura', { clef: 'ambas', level: 3 }], ['Oído: intervalos', 7, 'oido', { mode: 'intervalo', level: 2 }], ['Repertorio a tempo', 15, 'juego', { song: 'minueto', mode: 'ritmo', tempo: 80 }]],
+    [['Técnica con metrónomo', 15, 'metronomo', { bpm: 96, meter: 4, sub: 4 }], ['Armonía: ii–V–I', 10, 'teclado', { mode: 'prog', prog: 'jazz', t: 'dia' }], ['Primera vista', 10, 'lectura', { clef: 'ambas', level: 4 }], ['Oído armónico', 10, 'oido', { mode: 'acorde', level: 3 }], ['Repertorio', 15, 'juego', { song: 'elisa', mode: 'ritmo', tempo: 80 }]],
+  ];
+  const CIRCLE = [0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5];
+  const keyOfDay = () => CIRCLE[dayOfYear() % 12];
+
+  // ───────────────────────── Sonido ─────────────────────────
+  const A = {
+    ctx: null,
+    get() {
+      if (!this.ctx) {
+        const C = window.AudioContext || window.webkitAudioContext;
+        this.ctx = new C({ latencyHint: 'interactive' });
+        this.out = this.ctx.createGain();
+        this.out.gain.value = S.settings.volume;
+        const comp = this.ctx.createDynamicsCompressor();
+        comp.threshold.value = -14; comp.ratio.value = 4;
+        this.out.connect(comp); comp.connect(this.ctx.destination);
+      }
+      if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+      return this.ctx;
+    },
+    now() { return this.get().currentTime; },
+    note(m, dur = 0.8, at = 0, vel = 0.8) {
+      const c = this.get(); const t = Math.max(at || 0, c.currentTime);
+      const f = 440 * 2 ** ((m - 69) / 12);
+      const decay = clamp(4.2 - (m - 40) * 0.05, 0.9, 5);
+      const g = c.createGain(); const flt = c.createBiquadFilter();
+      flt.type = 'lowpass';
+      flt.frequency.setValueAtTime(Math.min(14000, f * 10), t);
+      flt.frequency.setTargetAtTime(Math.max(f * 2, 500), t + 0.02, 0.6);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(vel * 0.32, t + 0.006);
+      g.gain.setTargetAtTime(vel * 0.06, t + 0.01, decay / 4);
+      g.gain.setTargetAtTime(0.0001, t + dur, 0.09);
+      flt.connect(g); g.connect(this.out);
+      const parts = [[1, 1, 'triangle'], [2, 0.42, 'sine'], [3, 0.18, 'sine'], [4.01, 0.08, 'sine'], [5.02, 0.04, 'sine']];
+      for (const [h, a, type] of parts) {
+        if (f * h > 16000) continue;
+        const o = c.createOscillator(); const og = c.createGain();
+        o.type = type; o.frequency.value = f * h * (1 + (h - 1) * 0.0007);
+        og.gain.value = a; o.connect(og); og.connect(flt);
+        o.start(t); o.stop(t + dur + 0.8);
+      }
+    },
+    chord(ms, dur = 1.2, at = 0) { ms.forEach((m) => this.note(m, dur, at, 0.55)); },
+    click(accent, at = 0, soft = false) {
+      const c = this.get(); const t = Math.max(at || 0, c.currentTime);
+      const o = c.createOscillator(); const g = c.createGain();
+      o.type = 'square'; o.frequency.value = accent ? 1760 : soft ? 880 : 1200;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(soft ? 0.08 : accent ? 0.35 : 0.22, t + 0.002);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
+      o.connect(g); g.connect(this.out); o.start(t); o.stop(t + 0.06);
+    },
+  };
+
+  // ───────────────────────── Oído electrónico: detector de altura (MPM) ─────────────────────────
+  const Ear = {
+    stream: null, an: null, timer: 0, subs: new Set(),
+    env: 0, lastOnset: 0, pending: null, lastMidi: null, stable: { m: null, n: 0 }, floor: 0.004, ignoreUntil: 0,
+    get on() { return !!this.stream; },
+    async start() {
+      if (this.stream) return;
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('nomic');
+      const c = A.get();
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      const src = c.createMediaStreamSource(this.stream);
+      this.an = c.createAnalyser(); this.an.fftSize = 2048; this.an.smoothingTimeConstant = 0;
+      src.connect(this.an);
+      this.buf = new Float32Array(2048); this.ds = new Float32Array(1024); this.nsdf = new Float32Array(600);
+      this.floor = 0.004; this.env = 0; this.lastMidi = null; this.ring = new Float32Array(135).fill(0.004); this.ri = 0;
+      this.timer = setInterval(() => this.frame(), 22);
+    },
+    stop() {
+      clearInterval(this.timer); this.timer = 0;
+      if (this.stream) this.stream.getTracks().forEach((t) => t.stop());
+      this.stream = null; this.an = null; this.pending = null;
+    },
+    sub(fn) { this.subs.add(fn); return () => this.subs.delete(fn); },
+    emit(e) { this.subs.forEach((fn) => { try { fn(e); } catch (err) { console.error(err); } }); },
+    pitch() {
+      // Diezmado ×2 y método McLeod (NSDF) con interpolación parabólica
+      const b = this.buf, d = this.ds, n = this.nsdf;
+      for (let i = 0; i < 1024; i++) d[i] = (b[2 * i] + b[2 * i + 1]) * 0.5;
+      const sr = this.an.context.sampleRate / 2;
+      const W = 512, maxLag = Math.min(500, Math.floor(sr / 50)), minLag = Math.floor(sr / 2100);
+      for (let tau = 0; tau < maxLag; tau++) {
+        let acf = 0, m = 0;
+        for (let i = 0; i < W; i++) { const x = d[i], y = d[i + tau]; acf += x * y; m += x * x + y * y; }
+        n[tau] = m > 0 ? (2 * acf) / m : 0;
+      }
+      const peaks = []; let pos = false, best = -1, bestT = 0;
+      for (let t = 1; t < maxLag; t++) {
+        if (n[t - 1] < 0 && n[t] >= 0) { pos = true; best = -1; }
+        else if (n[t - 1] >= 0 && n[t] < 0 && pos) { if (bestT) peaks.push(bestT); pos = false; }
+        if (pos && n[t] > best) { best = n[t]; bestT = t; }
+      }
+      if (!peaks.length) return null;
+      let gmax = 0; for (const p of peaks) gmax = Math.max(gmax, n[p]);
+      const thr = gmax * 0.88;
+      const t0 = peaks.find((p) => n[p] >= thr && p >= minLag);
+      if (!t0 || t0 >= maxLag - 1) return null;
+      const a = n[t0 - 1], bb = n[t0], c = n[t0 + 1];
+      const den = a - 2 * bb + c; const shift = den ? (a - c) / (2 * den) : 0;
+      const f = sr / (t0 + shift);
+      if (f < 27 || f > 2100) return null;
+      return { f, clarity: bb };
+    },
+    frame() {
+      if (!this.an) return;
+      this.an.getFloatTimeDomainData(this.buf);
+      let s = 0; for (let i = 0; i < 2048; i++) s += this.buf[i] * this.buf[i];
+      const rms = Math.sqrt(s / 2048);
+      const now = this.an.context.currentTime;
+      // Ruido ambiente: sigue lentamente al nivel mínimo
+      this.ring[this.ri++ % this.ring.length] = rms;
+      if (this.ri % 15 === 0) { let mn = 1; for (const x of this.ring) if (x < mn) mn = x; this.floor = clamp(mn, 0.0005, 0.03); }
+      const sens = S.settings.sens;
+      const minLevel = Math.max(0.0025 + (1 - sens) * 0.03, this.floor * 2.5);
+      let p = null, midi = null, cents = 0;
+      if (rms > minLevel * 0.7) {
+        p = this.pitch();
+        if (p && p.clarity > 0.75) { const x = 12 * Math.log2(p.f / 440) + 69; midi = Math.round(x); cents = Math.round((x - midi) * 100); }
+      }
+      const prevEnv = this.env;
+      this.env = Math.max(rms, this.env * 0.9);
+      if (now >= this.ignoreUntil) {
+        if (rms > minLevel && rms > prevEnv * 1.35 + 0.0015 && now - this.lastOnset > 0.09) {
+          this.pending = { t: now - 0.03, votes: [], frames: 0 }; this.lastOnset = now;
+        }
+        if (this.pending) {
+          this.pending.frames++;
+          if (midi !== null && p.clarity > 0.82) this.pending.votes.push(midi);
+          const v = this.pending.votes; const L = v.length;
+          if (L >= 2 && v[L - 1] === v[L - 2]) { this.fire(v[L - 1], this.pending.t); this.pending = null; }
+          else if (this.pending.frames > 7) { if (L) this.fire(mode(v), this.pending.t); this.pending = null; }
+        } else if (midi !== null && rms > minLevel && p.clarity > 0.9) {
+          // Cambio de nota en legato sin golpe de volumen claro
+          if (this.stable.m === midi) this.stable.n++; else this.stable = { m: midi, n: 1 };
+          if (this.stable.n === 3 && midi !== this.lastMidi) this.fire(midi, now - 0.06);
+        }
+        if (rms < minLevel * 0.5) { this.lastMidi = null; this.stable = { m: null, n: 0 }; }
+      }
+      this.emit({ type: 'frame', rms, level: clamp(rms / (minLevel * 6), 0, 1), f: p && p.f, midi, cents, clarity: p ? p.clarity : 0 });
+    },
+    fire(m, t) {
+      if (m < 21 || m > 108) return;
+      this.lastMidi = m; this.stable = { m, n: 9 };
+      this.emit({ type: 'note', midi: m, time: t, src: 'mic' });
+    },
+  };
+  function mode(arr) { const c = {}; let best = arr[0], bn = 0; for (const x of arr) { c[x] = (c[x] || 0) + 1; if (c[x] > bn) { bn = c[x]; best = x; } } return best; }
+
+  // Piano digital por cable (Web MIDI)
+  const Midi = {
+    acc: null, subs: new Set(),
+    async start() {
+      if (this.acc) return;
+      if (!navigator.requestMIDIAccess) throw new Error('nomidi');
+      this.acc = await navigator.requestMIDIAccess();
+      const bind = () => { for (const inp of this.acc.inputs.values()) inp.onmidimessage = (e) => this.msg(e); };
+      bind(); this.acc.onstatechange = bind;
+    },
+    count() { return this.acc ? this.acc.inputs.size : 0; },
+    msg(e) {
+      const [st, m, v] = e.data; const cmd = st & 0xf0;
+      if (cmd === 0x90 && v > 0) { const t = A.now(); this.subs.forEach((fn) => fn({ type: 'note', midi: m, time: t, vel: v, src: 'midi' })); }
+    },
+    sub(fn) { this.subs.add(fn); return () => this.subs.delete(fn); },
+  };
+  // Abre la entrada elegida (micrófono o MIDI) y entrega eventos de nota
+  async function openInput(kind, fn) {
+    if (kind === 'mic') { await Ear.start(); const off = Ear.sub(fn); return () => { off(); Ear.stop(); }; }
+    if (kind === 'midi') { await Midi.start(); return Midi.sub(fn); }
+    return () => {};
+  }
+  const inputError = (kind, err) => {
+    if (kind === 'midi') return 'No se encontró acceso MIDI. Usa Chrome en Android o computador y conecta el piano por USB.';
+    if (err && err.name === 'NotAllowedError') return 'Permiso de micrófono denegado. Actívalo en los ajustes del navegador para esta página.';
+    return 'No se pudo usar el micrófono en esta pantalla. Abre la app instalada (o en el navegador del celular) y da permiso de micrófono.';
+  };
+
+  // ───────────────────────── Teclado en pantalla ─────────────────────────
+  function keyboard(host, lo, hi, o = {}) {
+    const whites = []; for (let m = lo; m <= hi; m++) if (!isBlack(m)) whites.push(m);
+    const ww = 100 / whites.length;
+    let html = '', wi = 0;
+    for (let m = lo; m <= hi; m++) {
+      if (!isBlack(m)) { html += `<div class="k w${m === 60 ? ' c4' : ''}" data-m="${m}"><span class="fing"></span><span class="deg" hidden></span><span class="lab"></span></div>`; wi++; }
+      else html += `<div class="k b" data-m="${m}" style="left:${wi * ww - ww * 0.31}%;width:${ww * 0.62}%"><span class="fing"></span><span class="deg" hidden></span><span class="lab"></span></div>`;
+    }
+    host.innerHTML = `<div class="kb${o.small ? ' small' : ''}">${html}</div>`;
+    const root = host.firstElementChild;
+    if (o.minKey) root.style.minWidth = `${whites.length * o.minKey}px`;
+    const keys = new Map($$('.k', root).map((k) => [Number(k.dataset.m), k]));
+    const api = {
+      root, lo, hi, keys,
+      labels(mode = o.labels || 'c') {
+        keys.forEach((k, m) => {
+          const show = mode === 'all' || (mode === 'white' && !isBlack(m)) || (mode === 'c' && pc(m) === 0);
+          $('.lab', k).innerHTML = show ? esc(nm(m, o.flat)) + (pc(m) === 0 && mode !== 'none' ? `<br><small>${octOf(m)}</small>` : '') : '';
+        });
+      },
+      set(m, cls, on = true) { const k = keys.get(m); if (k) k.classList.toggle(cls, on); },
+      flash(m, cls, ms = 260) { const k = keys.get(m); if (!k) return; k.classList.add(cls); clearTimeout(k['_t' + cls]); k['_t' + cls] = setTimeout(() => k.classList.remove(cls), ms); },
+      clear(cls) { keys.forEach((k) => k.classList.remove(cls)); },
+      paint(map = new Map()) {
+        keys.forEach((k, m) => {
+          const v = map.get(m); const deg = $('.deg', k); const fg = $('.fing', k);
+          k.classList.toggle('hl', !!v);
+          k.style.removeProperty('--hc');
+          deg.hidden = !(v && v.deg); fg.textContent = (v && v.fing) || '';
+          if (v) {
+            if (v.deg) { deg.textContent = v.deg; deg.style.background = v.color || 'var(--red)'; }
+            if (v.color) k.style.setProperty('--hc', isBlack(m) ? v.color : tint(v.color, 0.62));
+          }
+        });
+      },
+      scrollTo(m) { const k = keys.get(m); if (k && host.scrollWidth > host.clientWidth) host.scrollLeft = k.offsetLeft - host.clientWidth / 2 + k.offsetWidth / 2; },
+    };
+    api.labels();
+    const active = new Map();
+    const down = (m, id) => {
+      active.set(id, m); api.set(m, 'down');
+      if (o.sound !== false) A.note(m, 1.2);
+      Practice.touch();
+      if (o.onPress) o.onPress(m);
+    };
+    const up = (id) => { const m = active.get(id); if (m !== undefined) { api.set(m, 'down', false); active.delete(id); } };
+    root.addEventListener('pointerdown', (e) => {
+      const k = e.target.closest('.k'); if (!k) return;
+      e.preventDefault(); root.setPointerCapture?.(e.pointerId);
+      down(Number(k.dataset.m), e.pointerId);
+    });
+    root.addEventListener('pointermove', (e) => {
+      if (!active.has(e.pointerId) || e.pointerType === 'mouse' && !e.buttons) return;
+      const el = document.elementFromPoint(e.clientX, e.clientY); const k = el && el.closest && el.closest('.k');
+      if (k && root.contains(k)) { const m = Number(k.dataset.m); if (m !== active.get(e.pointerId)) { up(e.pointerId); down(m, e.pointerId); } }
+    });
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((ev) => root.addEventListener(ev, (e) => up(e.pointerId)));
+    return api;
+  }
+
+  // ───────────────────────── Pentagrama (SVG) ─────────────────────────
+  function staffSVG(notes, clef = 'sol', o = {}) {
+    const sp = 12, y0 = 34, w = o.w || Math.max(220, 90 + notes.length * 38), h = y0 + sp * 4 + 46;
+    const bottomDia = clef === 'sol' ? 30 : 18;
+    let s = `<svg class="staff" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(o.label || 'Pentagrama')}">`;
+    for (let i = 0; i < 5; i++) s += `<line x1="6" x2="${w - 6}" y1="${y0 + i * sp}" y2="${y0 + i * sp}" stroke="currentColor" stroke-width="1.2"/>`;
+    s += clef === 'sol'
+      ? `<text x="10" y="${y0 + 3 * sp + 1}" font-size="${sp * 4.1}" fill="currentColor">𝄞</text>`
+      : `<text x="10" y="${y0 + 3 * sp + 2}" font-size="${sp * 4.1}" fill="currentColor">𝄢</text>`;
+    const step = notes.length > 1 ? (w - 90) / notes.length : 0;
+    notes.forEach((n, i) => {
+      const oct = Math.floor((n.m - n.a) / 12) - 1; const dia = oct * 7 + n.l;
+      const y = y0 + 4 * sp - (dia - bottomDia) * (sp / 2);
+      const x = notes.length > 1 ? 78 + i * step + step / 2 : w / 2 + 16;
+      const col = n.color || 'currentColor';
+      for (let d = bottomDia - 2; d >= dia; d -= 2) { const ly = y0 + 4 * sp - (d - bottomDia) * (sp / 2); s += `<line x1="${x - 11}" x2="${x + 11}" y1="${ly}" y2="${ly}" stroke="currentColor" stroke-width="1.2"/>`; }
+      for (let d = bottomDia + 10; d <= dia; d += 2) { const ly = y0 + 4 * sp - (d - bottomDia) * (sp / 2); s += `<line x1="${x - 11}" x2="${x + 11}" y1="${ly}" y2="${ly}" stroke="currentColor" stroke-width="1.2"/>`; }
+      if (n.a) s += `<text x="${x - 22}" y="${y + 5}" font-size="18" fill="${col}" font-family="Nunito,sans-serif" font-weight="800">${ACC[n.a]}</text>`;
+      s += `<ellipse cx="${x}" cy="${y}" rx="7.2" ry="5.2" transform="rotate(-20 ${x} ${y})" fill="${o.hollow ? 'none' : col}" stroke="${col}" stroke-width="2"/>`;
+      if (o.names) s += `<text x="${x}" y="${h - 6}" font-size="12" text-anchor="middle" fill="currentColor" font-family="Nunito,sans-serif" font-weight="700">${esc(letterName(n.l, n.a))}</text>`;
+    });
+    return s + '</svg>';
+  }
+
+  // ───────────────────────── Interfaz común ─────────────────────────
+  function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2600); }
+  function sheet(html, onMount) {
+    const sh = $('#sheet'), card = $('#sheetCard');
+    card.innerHTML = html; sh.hidden = false;
+    const close = () => { sh.hidden = true; card.innerHTML = ''; };
+    sh.onclick = (e) => { if (e.target === sh) close(); };
+    $$('[data-close]', card).forEach((b) => b.addEventListener('click', close));
+    if (onMount) onMount(card, close);
+    return close;
+  }
+  const stars = (n, max = 3) => `<span class="stars" aria-label="${n} de ${max} estrellas">${'★'.repeat(n)}<span class="off">${'★'.repeat(max - n)}</span></span>`;
+  const seg = (id, opts, cur) => `<div class="seg" id="${id}">${opts.map(([v, l]) => `<button type="button" data-v="${v}" class="${String(v) === String(cur) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  function onSeg(root, id, fn) {
+    const el = $('#' + id, root);
+    el.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; $$('button', el).forEach((x) => x.classList.toggle('on', x === b)); fn(b.dataset.v); });
+  }
+  const tonicChips = (id, cur) => `<div class="chips" id="${id}">${CIRCLE.map((t) => `<button type="button" data-v="${t}" class="${t === cur ? 'on' : ''}">${esc(tonicName(t))}</button>`).join('')}</div>`;
+  function renderWho() {
+    const p = P();
+    $('#who').innerHTML = `<span class="avatar" style="background:${p.color}">${esc(p.name.slice(0, 1).toUpperCase())}</span><span>${esc(p.name)}</span>`;
+  }
+  function award(xp) { const p = P(); const before = levelOf(p.xp); p.xp += Math.round(xp); save(); if (levelOf(p.xp) > before) toast(`¡Subiste al nivel ${levelOf(p.xp)}!`); }
+  function markLesson(id) { if (!id) return; const p = P(); if (!p.done[id]) { p.done[id] = today(); award(30); save(); toast('Lección lograda'); } }
+
+  // ───────────────────────── Router ─────────────────────────
+  let cleanup = null, params = {};
+  const routes = {};
+  function go(r, p = {}) { params = p; if (location.hash === '#' + r) render(); else location.hash = r; }
+  function render() {
+    if (cleanup) { try { cleanup(); } catch (e) { console.error(e); } cleanup = null; }
+    const r = location.hash.slice(1) || 'inicio';
+    const fn = routes[r] || routes.inicio;
+    const tab = ['inicio', 'ruta', 'juego', 'teclado'].includes(r) ? r : 'mas';
+    $$('.tabs a').forEach((a) => a.classList.toggle('on', a.dataset.r === tab));
+    const p = params; params = {};
+    VIEW.innerHTML = '';
+    window.scrollTo(0, 0);
+    const c = fn(VIEW, p);
+    if (typeof c === 'function') cleanup = c;
+  }
+  const actGo = (act) => {
+    let p = { ...(act.p || {}) };
+    if (act.p === 'escala') p = { mode: 'scale', t: keyOfDay(), s: 'mayor', hand: 'R' };
+    if (act.p === 'acorde') p = { mode: 'chord', t: keyOfDay(), c: 'M' };
+    if (p.t === 'dia') p.t = keyOfDay();
+    go(act.r, p);
+  };
+
+  // ───────────────────────── INICIO ─────────────────────────
+  routes.inicio = (v) => {
+    const p = P(); const si = stageOf(p.age); const st = STAGES[si];
+    const goal = GOAL_MIN[si]; const mins = minutesToday(p);
+    const next = ALL_LESSONS.find((l) => l.si === si && !p.done[l.id]) || ALL_LESSONS.find((l) => !p.done[l.id]);
+    const routine = ROUTINES[si];
+    const hour = new Date().getHours();
+    const hi = hour < 12 ? 'Buenos días' : hour < 20 ? 'Buenas tardes' : 'Buenas noches';
+    v.innerHTML = `
+    <section class="band hero"><div class="wrap">
+      <div class="row between" style="align-items:flex-end">
+        <div><p class="mute" style="margin:0">${hi}, ${esc(p.name)} · ${esc(st.n)} (${esc(st.ages)})</p>
+        <h1>Hoy tocamos ${esc(tonicName(keyOfDay()))} mayor</h1></div>
+        <div class="goal"><div class="ring" style="--p:${clamp(Math.round((mins / goal) * 100), 0, 100)}"><b>${mins}<br><small>/${goal} min</small></b></div></div>
+      </div>
+      <div class="kpis"><div class="kpi"><b>${streak(p)}</b><span>días seguidos</span></div><div class="kpi"><b>${levelOf(p.xp)}</b><span>nivel · ${p.xp} XP</span></div><div class="kpi"><b>${Object.keys(p.done).length}/${ALL_LESSONS.length}</b><span>lecciones</span></div></div>
+      <div class="hero-keys" id="heroKeys"></div>
+    </div></section>
+    <div class="wrap">
+      ${next ? `<div class="sec"><h2>Sigue tu ruta</h2></div>
+      <button class="card tile" id="nextL" type="button"><div class="ic" style="background:${STAGES[next.si].color}">${ICON.book.replace('<svg', '<svg style="stroke:#fff"')}</div><div><p>${esc(STAGES[next.si].n)}</p><h3>${esc(next.t)}</h3><p>${esc(next.d.slice(0, 90))}…</p></div></button>` : ''}
+      <div class="sec"><h2>Rutina de hoy · ${routine.reduce((a, r) => a + r[1], 0)} minutos</h2><p class="mute small">Pensada para ${esc(st.ages)}. Pon el celular en el atril de tu piano.</p></div>
+      <div class="grid">${routine.map((r, i) => `<button type="button" class="card tile" data-rt="${i}"><div class="ic"><b style="font-size:20px">${i + 1}</b></div><div><h3>${esc(r[0])}</h3><p>${r[1]} min</p></div></button>`).join('')}</div>
+      <div class="sec"><h2>Jugar y practicar</h2></div>
+      <div class="grid">
+        ${[['juego', 'note', 'Juego: la app te escucha', 'Toca tu piano y recibe puntaje'], ['oido', 'ear', 'Entrenar el oído', 'Agudo, notas, intervalos y acordes'], ['ritmo', 'drum', 'Ritmo', 'Ta, ti-ti y más con palmas'], ['lectura', 'eye', 'Leer notas', 'Claves de Sol y Fa'], ['detector', 'tune', '¿Qué nota toqué?', 'Detector y afinador'], ['metronomo', 'metro', 'Metrónomo', 'Pulso, compás y subdivisión']]
+          .map(([r, ic, t, d]) => `<a class="card tile" href="#${r}"><div class="ic">${ICON[ic]}</div><div><h3>${t}</h3><p>${d}</p></div></a>`).join('')}
+      </div>
+    </div>`;
+    const kb = keyboard($('#heroKeys', v), 48, 76, { labels: 'c' });
+    kb.root.style.height = '100%';
+    if (next) $('#nextL', v).onclick = () => openLesson(next);
+    $$('[data-rt]', v).forEach((b) => b.addEventListener('click', () => { const r = routine[Number(b.dataset.rt)]; actGo({ r: r[2], p: r[3] }); }));
+  };
+
+  // ───────────────────────── RUTA ─────────────────────────
+  function openLesson(l) {
+    const st = STAGES[l.si]; const done = !!P().done[l.id];
+    sheet(`<p class="pill" style="background:${st.color};color:#fff">${esc(st.n)} · ${esc(st.ages)}</p>
+      <h2 style="margin-top:8px">${esc(l.t)}</h2><p>${esc(l.d)}</p>
+      <h3>Cómo practicar</h3><ol>${l.how.map((h) => `<li>${esc(h)}</li>`).join('')}</ol>
+      ${l.adult && l.adult !== '—' ? `<div class="notice"><b>Para el adulto que acompaña:</b> ${esc(l.adult)}</div>` : ''}
+      <div class="row" style="margin-top:16px"><button class="btn pri big" id="lgo" type="button">${ICON.play} Practicar ahora</button>
+      <button class="btn" id="ldone" type="button">${done ? 'Lograda ✓' : 'Marcar como lograda'}</button><button class="btn ghost" data-close type="button">Cerrar</button></div>`,
+    (c, close) => {
+      $('#lgo', c).onclick = () => { close(); actGo({ ...l.act, p: { ...l.act.p, lesson: l.id } }); };
+      $('#ldone', c).onclick = () => { markLesson(l.id); close(); render(); };
+    });
+  }
+  routes.ruta = (v) => {
+    const p = P(); const cur = stageOf(p.age);
+    v.innerHTML = `<div class="wrap"><h1>Ruta de aprendizaje</h1>
+      <p class="mute">Cinco etapas de los 3 a los 20 años. ${esc(p.name)} está en <b>${esc(STAGES[cur].n)}</b>, pero puede repasar o adelantarse.</p>
+      <div class="age-steps card" style="margin-bottom:16px">${STAGES.map((s) => { const n = s.lessons.filter((l) => p.done[l.id]).length; return `<div class="st"><b>${esc(s.ages)}</b><i style="background:${s.color};width:${Math.max(18, (n / s.lessons.length) * 100)}%">${n}/${s.lessons.length} · ${esc(s.n)}</i></div>`; }).join('')}</div>
+      ${STAGES.map((s, si) => `<section class="stage-card" id="st${si}">
+        <div class="stage-head" style="background:${s.color}"><span class="pill" style="background:#fff3;color:#fff;width:max-content">${esc(s.ages)} · sesiones de ${s.min} min${si === cur ? ' · etapa actual' : ''}</span><h2>${esc(s.n)}</h2><p>${esc(s.d)}</p></div>
+        <details style="border:0;margin:0;border-radius:0"><summary>Metas de la etapa</summary><ul class="goals">${s.goals.map((g) => `<li>${esc(g)}</li>`).join('')}</ul></details>
+        <ol class="lessons">${s.lessons.map((l, i) => `<li class="${p.done[l.id] ? 'done' : ''}"><button type="button" data-l="${l.id}"><span class="n">${p.done[l.id] ? '✓' : i + 1}</span><span class="tx"><b>${esc(l.t)}</b><span>${esc(l.d.slice(0, 80))}…</span></span></button></li>`).join('')}</ol>
+      </section>`).join('')}</div>`;
+    $$('[data-l]', v).forEach((b) => b.addEventListener('click', () => openLesson(ALL_LESSONS.find((l) => l.id === b.dataset.l))));
+    setTimeout(() => { if (cur > 0) $('#st' + cur, v)?.scrollIntoView({ block: 'start' }); }, 50);
+  };
+
+  // ───────────────────────── TECLADO / TEORÍA ─────────────────────────
+  routes.teclado = (v, prm) => {
+    const st = { mode: prm.mode || 'free', t: prm.t ?? 0, s: prm.s || 'mayor', c: prm.c || 'M', inv: 0, prog: prm.prog || 'clasica', hand: prm.hand || 'R', oct: 2, base: 48, pcs: prm.pcs || null, labels: 'c' };
+    if (st.mode === 'scale' || st.mode === 'chord' || st.mode === 'prog') st.labels = 'none';
+    let stopPlay = null;
+    v.innerHTML = `<div class="wrap">
+      <div class="row between"><h1 style="margin:0">Teclado</h1>${seg('kmode', [['free', 'Libre'], ['scale', 'Escalas'], ['chord', 'Acordes'], ['prog', 'Progresiones']], st.mode === 'find' ? 'free' : st.mode)}</div>
+      <div id="kctl" style="margin:14px 0;display:grid;gap:10px"></div>
+      <div class="kbwrap" id="kbw"></div>
+      <div class="row between" style="margin:10px 0">
+        <div class="row"><button class="btn sm" id="octDn" type="button" aria-label="Octava más grave">◀ Grave</button><button class="btn sm" id="octUp" type="button" aria-label="Octava más aguda">Agudo ▶</button></div>
+        <div class="row">${seg('krange', [[1, '1 oct'], [2, '2 oct'], [3, '3 oct']], st.oct)}${seg('klab', [['none', 'Sin nombres'], ['c', 'Solo Do'], ['all', 'Todas']], st.labels)}</div>
+      </div>
+      <div id="kinfo"></div>
+    </div>`;
+    let kb;
+    const build = () => {
+      const hi = st.base + st.oct * 12;
+      kb = keyboard($('#kbw', v), st.base, hi, { labels: st.labels, flat: keyFlat(st.t), minKey: 34, onPress: (m) => onPress(m) });
+      kb.root.style.height = st.oct === 1 ? '220px' : '200px';
+      paint();
+    };
+    const onPress = () => {};
+    const curNotes = () => {
+      if (st.mode === 'scale') {
+        const sc = SCALES[st.s];
+        const sp = sc.iv.length === 7 ? spellSeq(st.t, sc.iv, [0, 1, 2, 3, 4, 5, 6], 60) : sc.iv.map((x) => spellDefault(60 + st.t + x, keyFlat(st.t)));
+        return sp;
+      }
+      if (st.mode === 'chord') {
+        const ch = CHORDS[st.c];
+        const sp = spellSeq(st.t, ch.iv, ch.st, 60);
+        const inv = Math.min(st.inv, ch.iv.length - 1);
+        return sp.map((n, i) => (i < inv ? { ...n, m: n.m + 12 } : n));
+      }
+      return [];
+    };
+    function paint() {
+      const map = new Map();
+      if (st.mode === 'find' && st.pcs) for (let m = kb.lo; m <= kb.hi; m++) if (st.pcs.includes(pc(m))) map.set(m, { color: S.settings.colors ? pcColor(m) : '#c8322b' });
+      if (st.mode === 'scale') {
+        const sc = SCALES[st.s]; const fing = st.s === 'mayor' ? FING[st.t] : null;
+        for (let m = kb.lo; m <= kb.hi; m++) {
+          const i = sc.iv.indexOf(pc(m - st.t));
+          if (i >= 0) map.set(m, { deg: sc.iv.length === 7 ? i + 1 : (i === 0 ? '1' : ''), color: i === 0 ? '#c8322b' : (S.settings.colors ? pcColor(m) : '#2a5bd7') });
+        }
+        if (fing) { const f = st.hand === 'R' ? fing[0] : fing[1]; const start = st.base + st.t + (st.hand === 'L' ? 0 : 12 * Math.min(1, st.oct - 1)); [...sc.iv, 12].forEach((x, i) => { const v2 = map.get(start + x); if (v2) v2.fing = f[i]; }); }
+      }
+      if (st.mode === 'chord') {
+        const ns = curNotes(); const shift = st.base + 12 * Math.min(1, st.oct - 1) - 48;
+        ns.forEach((n, i) => map.set(n.m - 60 + 48 + shift, { deg: CHORDS[st.c].st[i] + 1, color: i === 0 ? '#c8322b' : '#2a5bd7' }));
+      }
+      kb.paint(map);
+      info();
+    }
+    function info() {
+      const el = $('#kinfo', v);
+      if (st.mode === 'free' || st.mode === 'find') {
+        el.innerHTML = st.mode === 'find' ? `<div class="notice">Teclas marcadas: ${st.pcs.map((x) => esc(nm(x + 60))).join(', ')}. Encuéntralas en tu piano y tócalas de grave a agudo.</div>` : `<p class="mute">Toca libremente. El punto rojo marca el Do central (Do4). Usa Escalas, Acordes y Progresiones para ver la teoría en las 12 tonalidades.</p>`;
+        return;
+      }
+      if (st.mode === 'scale') {
+        const sc = SCALES[st.s]; const ns = curNotes();
+        const fing = st.s === 'mayor' ? FING[st.t] : null;
+        el.innerHTML = `<div class="card"><h3>${esc(tonicName(st.t))} ${esc(sc.n.toLowerCase())}</h3>
+          <p><b>${ns.map((n) => esc(letterName(n.l, n.a))).join(' – ')}</b></p><p class="mute small">Fórmula: ${esc(sc.f)}</p>
+          ${staffSVG(ns.concat([{ ...ns[0], m: ns[0].m + 12 }]), 'sol', { names: true, label: 'Escala en el pentagrama' })}
+          ${fing ? `<p class="small">Digitación (una octava, subiendo) · MD: <b>${fing[0].split('').join(' ')}</b> · MI: <b>${fing[1].split('').join(' ')}</b></p>` : ''}
+          ${sc.iv.length === 7 ? `<p class="small mute">Acordes de la escala: ${sc.iv.map((x, i) => { const third = (sc.iv[(i + 2) % 7] - x + 12) % 12; const fifth = (sc.iv[(i + 4) % 7] - x + 12) % 12; const q = third === 4 ? (fifth === 8 ? '+' : '') : (fifth === 6 ? '°' : 'm'); return `${q === 'm' || q === '°' ? DEG[i].toLowerCase() : DEG[i]}${q === '°' ? '°' : ''} = ${esc(letterName(ns[i].l, ns[i].a))}${q}`; }).join(' · ')}</p>` : ''}
+        </div>`;
+      }
+      if (st.mode === 'chord') {
+        const ch = CHORDS[st.c]; const ns = curNotes();
+        el.innerHTML = `<div class="card"><h3>${esc(tonicName(st.t))}${esc(ch.s)} · ${esc(ch.n)}</h3><p><b>${ns.map((n) => esc(letterName(n.l, n.a))).join(' – ')}</b> ${st.inv ? `(${st.inv}.ª inversión)` : '(estado fundamental)'}</p>
+        ${staffSVG(ns, 'sol', { names: true, label: 'Acorde arpegiado' })}</div>`;
+      }
+      if (st.mode === 'prog') {
+        const pr = PROGS[st.prog];
+        el.innerHTML = `<div class="card"><h3>${esc(pr.n)} en ${esc(tonicName(st.t))}</h3><div class="row" id="progChips">${pr.c.map(([r, q], i) => `<span class="pill" data-i="${i}">${esc(tonicName((st.t + r) % 12))}${esc(CHORDS[q].s)}</span>`).join('')}</div>
+        <p class="mute small" style="margin-top:8px">Mano izquierda: bajo (nota fundamental). Mano derecha: el acorde con la inversión más cercana (conducción de voces).</p></div>`;
+      }
+    }
+    function ctl() {
+      const el = $('#kctl', v);
+      const playBtn = `<button class="btn pri" id="kplay" type="button">${ICON.play} Escuchar</button>`;
+      if (st.mode === 'free' || st.mode === 'find') { el.innerHTML = `<div class="row">${playBtn.replace('Escuchar', 'Escuchar Do central')}</div>`; }
+      if (st.mode === 'scale') el.innerHTML = `${tonicChips('kt', st.t)}<div class="row"><select id="ks" aria-label="Escala">${Object.entries(SCALES).map(([k, s]) => `<option value="${k}" ${k === st.s ? 'selected' : ''}>${esc(s.n)}</option>`).join('')}</select>${st.s === 'mayor' ? seg('khand', [['R', 'Mano derecha'], ['L', 'Mano izquierda']], st.hand) : ''}${playBtn}</div>`;
+      if (st.mode === 'chord') el.innerHTML = `${tonicChips('kt', st.t)}<div class="row"><select id="kc" aria-label="Acorde">${Object.entries(CHORDS).map(([k, s]) => `<option value="${k}" ${k === st.c ? 'selected' : ''}>${esc(s.n)}</option>`).join('')}</select>${seg('kinv', [[0, 'Fund.'], [1, '1.ª inv'], [2, '2.ª inv']].concat(CHORDS[st.c].iv.length > 3 ? [[3, '3.ª inv']] : []), st.inv)}${playBtn}</div>`;
+      if (st.mode === 'prog') el.innerHTML = `${tonicChips('kt', st.t)}<div class="row"><select id="kp" aria-label="Progresión">${Object.entries(PROGS).map(([k, s]) => `<option value="${k}" ${k === st.prog ? 'selected' : ''}>${esc(s.n)}</option>`).join('')}</select>${playBtn}</div>`;
+      $('#kt', v)?.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; st.t = Number(b.dataset.v); $$('#kt button', v).forEach((x) => x.classList.toggle('on', x === b)); build(); });
+      $('#ks', v)?.addEventListener('change', (e) => { st.s = e.target.value; ctl(); paint(); });
+      $('#kc', v)?.addEventListener('change', (e) => { st.c = e.target.value; st.inv = 0; ctl(); paint(); });
+      $('#kp', v)?.addEventListener('change', (e) => { st.prog = e.target.value; paint(); });
+      if ($('#khand', v)) onSeg(v, 'khand', (x) => { st.hand = x; paint(); });
+      if ($('#kinv', v)) onSeg(v, 'kinv', (x) => { st.inv = Number(x); paint(); });
+      $('#kplay', v).onclick = play;
+    }
+    function play() {
+      if (stopPlay) { stopPlay(); stopPlay = null; return; }
+      Practice.touch();
+      const c = A.get(); const t0 = c.currentTime + 0.05; const timers = [];
+      const show = (ms, at, dur, cls = 'down') => { timers.push(setTimeout(() => ms.forEach((m) => kb.set(m, cls)), (at - c.currentTime) * 1000)); timers.push(setTimeout(() => ms.forEach((m) => kb.set(m, cls, false)), (at + dur - c.currentTime) * 1000)); };
+      const shift = st.base + 12 * Math.min(1, st.oct - 1) - 48;
+      if (st.mode === 'free' || st.mode === 'find') { A.note(60, 1.2); show([60], t0, 1); }
+      if (st.mode === 'scale') {
+        const iv = SCALES[st.s].iv; const up = [...iv, 12]; const down = st.s === 'melodica' ? [12, 10, 8, 7, 5, 3, 2, 0] : [...up].reverse().slice(1);
+        const seq = up.concat(down); const d = 0.32;
+        seq.forEach((x, i) => { const m = 48 + shift + st.t + x; A.note(m, d * 0.95, t0 + i * d); show([m], t0 + i * d, d * 0.9, 'target'); });
+      }
+      if (st.mode === 'chord') {
+        const ms = curNotes().map((n) => n.m - 60 + 48 + shift);
+        ms.forEach((m, i) => { A.note(m, 0.4, t0 + i * 0.3); show([m], t0 + i * 0.3, 0.3, 'target'); });
+        const tc = t0 + ms.length * 0.3 + 0.1; A.chord(ms, 1.4, tc); show(ms, tc, 1.3, 'target');
+      }
+      if (st.mode === 'prog') {
+        const pr = PROGS[st.prog].c; const d = pr.length > 8 ? 1.1 : 1.4; let prev = null;
+        pr.forEach(([r, q], i) => {
+          const root = (st.t + r) % 12; const tones = CHORDS[q].iv.map((x) => (root + x) % 12);
+          // Voces superiores en la zona de Do4 a Si4, lo más cerca posible del acorde anterior
+          let voice = tones.map((p2) => 60 + p2);
+          if (prev) voice = tones.map((p2) => { let best = 60 + p2; for (const o of [48, 60, 72]) if (Math.abs(o + p2 - prev[0]) < Math.abs(best - prev[0])) best = o + p2; return best; }).sort((a, b) => a - b);
+          voice = voice.map((m) => clamp(m, 55, 79));
+          prev = voice;
+          const bass = 36 + root + (root < 4 ? 12 : 0);
+          const at = t0 + i * d; A.note(bass, d * 0.95, at, 0.7); A.chord(voice, d * 0.9, at);
+          show(voice.concat([bass]).filter((m) => m >= kb.lo && m <= kb.hi), at, d * 0.85, 'target');
+          timers.push(setTimeout(() => $$('#progChips .pill', v).forEach((pl) => pl.classList.toggle('red', Number(pl.dataset.i) === i)), (at - c.currentTime) * 1000));
+        });
+      }
+      const btn = $('#kplay', v); btn.innerHTML = `${ICON.stop} Detener`;
+      const dur = st.mode === 'scale' ? (SCALES[st.s].iv.length * 2 + 1) * 0.32 : st.mode === 'chord' ? CHORDS[st.c].iv.length * 0.3 + 1.6 : st.mode === 'prog' ? PROGS[st.prog].c.length * (PROGS[st.prog].c.length > 8 ? 1.1 : 1.4) : 1.2;
+      const endT = setTimeout(() => { stopPlay = null; if (btn.isConnected) btn.innerHTML = `${ICON.play} Escuchar`; }, (dur + 0.4) * 1000);
+      stopPlay = () => { timers.forEach(clearTimeout); clearTimeout(endT); kb.clear('target'); kb.clear('down'); if (A.out) { A.out.gain.cancelScheduledValues(A.ctx.currentTime); A.out.gain.setValueAtTime(0, A.ctx.currentTime); setTimeout(() => A.out.gain.setValueAtTime(S.settings.volume, A.ctx.currentTime), 200); } btn.innerHTML = `${ICON.play} Escuchar`; };
+    }
+    onSeg(v, 'kmode', (x) => { st.mode = x; st.labels = x === 'free' ? 'c' : 'none'; $$('#klab button', v).forEach((b) => b.classList.toggle('on', b.dataset.v === st.labels)); ctl(); build(); });
+    onSeg(v, 'krange', (x) => { st.oct = Number(x); if (st.base + st.oct * 12 > 96) st.base = 96 - st.oct * 12; build(); });
+    onSeg(v, 'klab', (x) => { st.labels = x; build(); });
+    $('#octDn', v).onclick = () => { st.base = Math.max(24, st.base - 12); build(); };
+    $('#octUp', v).onclick = () => { st.base = Math.min(96 - st.oct * 12, st.base + 12); build(); };
+    ctl(); build();
+    if (prm.lesson) markLesson(prm.lesson);
+    return () => { if (stopPlay) stopPlay(); };
+  };
+
+  // ───────────────────────── JUEGO: la app escucha ─────────────────────────
+  routes.juego = (v, prm) => {
+    const p = P(); const si = stageOf(p.age);
+    v.innerHTML = `<section class="band"><div class="wrap">
+      <h1>Toca y la app te escucha</h1>
+      <p class="mute" style="max-width:60ch">Pon el celular en el atril, cerca del piano. Las notas bajan hacia el teclado: tócalas en tu piano real y la app reconocerá cada una por el micrófono, te dirá lo bueno y lo que debes mejorar. También funciona con piano digital por cable (MIDI) o tocando la pantalla.</p>
+    </div></section>
+    <div class="wrap"><div class="grid two">${SONGS.map((s) => {
+      const b = p.best[s.id]; const rec = s.lvl <= si + 2;
+      return `<button type="button" class="card" data-s="${s.id}" style="${rec ? '' : 'opacity:.75'}"><div class="row between"><span class="pill">Nivel ${s.lvl} · ${esc(s.age)}</span>${b ? stars(b.stars) : '<span class="mute small">Sin jugar</span>'}</div>
+        <h3 style="margin-top:8px">${esc(s.n)}</h3><p class="mute small" style="margin:0">${esc(s.by)} · ${esc(tonicName(s.key))} ${s.id === 'elisa' ? 'menor' : 'mayor'} · ${s.meter}/4 · ${parseSong(s.s).length} notas${b ? ` · récord ${b.score} pts` : ''}</p></button>`;
+    }).join('')}</div></div>`;
+    $$('[data-s]', v).forEach((b) => b.addEventListener('click', () => setupGame(SONGS.find((s) => s.id === b.dataset.s), {})));
+    if (prm.song) setupGame(SONGS.find((s) => s.id === prm.song), prm);
+  };
+  function setupGame(song, prm) {
+    const cfg = { mode: prm.mode || 'espera', input: S.settings.input, tr: prm.tr || 0, tempo: prm.tempo || 100, octaveFree: S.settings.octaveFree, lesson: prm.lesson };
+    let stopDemo = null;
+    const trOpts = [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6];
+    sheet(`<h2>${esc(song.n)}</h2><p class="mute small">${esc(song.by)} · Nivel ${song.lvl}</p>
+      <div class="notice" style="margin-bottom:14px"><b>Consejo del profe:</b> ${esc(song.tip)}</div>
+      <div style="display:grid;gap:12px">
+        <label class="f">Modo ${seg('gmode', [['espera', 'Aprender (espera cada nota)'], ['ritmo', 'Desafío (a tempo)']], cfg.mode)}</label>
+        <label class="f">¿Cómo te escucho? ${seg('ginput', [['mic', 'Micrófono'], ['midi', 'Piano MIDI'], ['screen', 'Pantalla']], cfg.input)}</label>
+        <label class="f">Tonalidad <div class="chips" id="gtr">${trOpts.map((k) => `<button type="button" data-v="${k}" class="${k === cfg.tr ? 'on' : ''}">${esc(tonicName(pc(song.key + k)))}</button>`).join('')}</div></label>
+        <label class="f"><span>Tempo: <b id="gtv">${cfg.tempo}% · ${Math.round(song.bpm * cfg.tempo / 100)} ppm</b></span><input type="range" id="gtempo" min="40" max="130" step="5" value="${cfg.tempo}"></label>
+        <label class="switch">Aceptar la nota en cualquier octava <input type="checkbox" id="goct" ${cfg.octaveFree ? 'checked' : ''}></label>
+      </div>
+      <div class="row" style="margin-top:16px"><button class="btn pri big" id="gstart" type="button">${ICON.play} Empezar</button><button class="btn" id="gdemo" type="button">${ICON.ear} Escuchar primero</button><button class="btn ghost" data-close type="button">Cerrar</button></div>`,
+    (c, close) => {
+      onSeg(c, 'gmode', (x) => { cfg.mode = x; });
+      onSeg(c, 'ginput', (x) => { cfg.input = x; S.settings.input = x; save(); });
+      $('#gtr', c).addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; cfg.tr = Number(b.dataset.v); $$('#gtr button', c).forEach((x) => x.classList.toggle('on', x === b)); });
+      $('#gtempo', c).oninput = (e) => { cfg.tempo = Number(e.target.value); $('#gtv', c).textContent = `${cfg.tempo}% · ${Math.round(song.bpm * cfg.tempo / 100)} ppm`; };
+      $('#goct', c).onchange = (e) => { cfg.octaveFree = e.target.checked; S.settings.octaveFree = cfg.octaveFree; save(); };
+      $('#gdemo', c).onclick = () => {
+        if (stopDemo) { stopDemo(); stopDemo = null; $('#gdemo', c).innerHTML = `${ICON.ear} Escuchar primero`; return; }
+        const notes = parseSong(song.s); const spb = 60 / (song.bpm * cfg.tempo / 100); const t0 = A.now() + 0.1;
+        notes.forEach((n) => A.note(n.m + cfg.tr, n.d * spb * 0.92, t0 + n.t * spb));
+        $('#gdemo', c).innerHTML = `${ICON.stop} Detener`;
+        const tm = setTimeout(() => { stopDemo = null; }, (notes.at(-1).t + 2) * spb * 1000);
+        stopDemo = () => { clearTimeout(tm); A.out.gain.setValueAtTime(0, A.now()); setTimeout(() => A.out.gain.setValueAtTime(S.settings.volume, A.now()), 150); };
+      };
+      $('#gstart', c).onclick = () => { if (stopDemo) stopDemo(); close(); playGame(song, cfg); };
+    });
+  }
+
+  function playGame(song, cfg) {
+    const notes = parseSong(song.s).map((n, i) => ({ ...n, m: n.m + cfg.tr, i, res: null, wrong: [], dt: null, rt: null }));
+    const spb = 60 / (song.bpm * cfg.tempo / 100);
+    const flat = keyFlat(pc(song.key + cfg.tr));
+    const minM = Math.min(...notes.map((n) => n.m)), maxM = Math.max(...notes.map((n) => n.m));
+    let lo = 12 * Math.floor(minM / 12), hi = 12 * Math.ceil((maxM + 1) / 12);
+    if (hi - lo < 12) hi = lo + 12;
+    while (isBlack(hi)) hi++;
+    const g = document.createElement('div'); g.className = 'game';
+    g.innerHTML = `<div class="ghead"><button class="iconbtn" id="gx" type="button" aria-label="Salir">${ICON.back}</button><div class="t">${esc(song.n)} · ${esc(tonicName(pc(song.key + cfg.tr)))} · ${cfg.mode === 'espera' ? 'Aprender' : 'Desafío'}</div>
+      ${cfg.mode === 'espera' ? `<button class="iconbtn" id="ghint" type="button" aria-label="Pista: escuchar la nota">${ICON.hint}</button>` : `<button class="iconbtn" id="gpause" type="button" aria-label="Pausa">${ICON.pause}</button>`}<button class="iconbtn" id="gre" type="button" aria-label="Reiniciar">${ICON.redo}</button></div>
+      <div class="hud"><div><b id="hs">0</b><span>puntos</span></div><div><b id="hc">0</b><span>racha</span></div><div><b id="ha">–</b><span>precisión</span></div><div><b id="hp">0/${notes.length}</b><span>notas</span></div></div>
+      <div class="stage" id="gst"><canvas id="gc"></canvas>
+        <div class="callout"><div class="box"><span>Toca</span><b id="cexp">–</b></div><div class="box heard"><span>${cfg.input === 'mic' ? 'Escucho' : 'Tocaste'}</span><b id="cheard">·</b></div></div>
+        <div class="judge" id="gj"></div>${cfg.input === 'mic' ? '<div class="meter" aria-hidden="true"><i id="gm"></i></div>' : ''}<div class="count" id="gcount"></div></div>
+      <div class="gfoot" id="gkb"></div>`;
+    document.body.appendChild(g);
+    document.body.style.overflow = 'hidden';
+    const kb = keyboard($('#gkb', g), lo, hi, { labels: 'all', flat, sound: cfg.input === 'screen', onPress: (m) => { if (cfg.input === 'screen') onNote({ midi: m, time: A.now(), src: 'screen' }); } });
+    const cv = $('#gc', g), ctx2 = cv.getContext('2d'); const stage = $('#gst', g);
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    let lanes = new Map(), W = 0, H = 0;
+    const layout = () => {
+      const r = stage.getBoundingClientRect(); W = r.width; H = r.height; cv.width = W * dpr; cv.height = H * dpr;
+      const kr = kb.root.getBoundingClientRect();
+      kb.keys.forEach((k, m) => { const b = k.getBoundingClientRect(); lanes.set(m, [b.left - kr.left, b.width]); });
+    };
+    const ro = new ResizeObserver(layout); ro.observe(stage);
+    const G = { i: 0, score: 0, combo: 0, maxCombo: 0, errors: 0, extra: 0, start: 0, view: -2, running: false, paused: false, pausedAt: 0, done: false, shownAt: 0, lastHit: -9, raf: 0 };
+    const lat = cfg.input === 'mic' ? S.settings.latency : cfg.input === 'midi' ? 0.015 : 0;
+    const match = (m, e) => (cfg.octaveFree ? pc(m) === pc(e) : m === e);
+    const judge = (txt, col) => { const j = $('#gj', g); j.textContent = txt; j.style.color = col; j.classList.add('show'); clearTimeout(j._t); j._t = setTimeout(() => j.classList.remove('show'), 550); };
+    const hud = () => {
+      $('#hs', g).textContent = G.score; $('#hc', g).textContent = G.combo;
+      const judged = notes.filter((n) => n.res).length; const hits = notes.filter((n) => n.res === 'hit').length;
+      const att = cfg.mode === 'espera' ? hits + G.errors : judged;
+      $('#ha', g).textContent = att ? Math.round((hits / att) * 100) + '%' : '–';
+      $('#hp', g).textContent = `${hits}/${notes.length}`;
+    };
+    const expected = () => (cfg.mode === 'espera' ? notes[G.i] : notes.find((n) => !n.res && (n.t * spb + G.start) > A.now() - 0.3));
+    const setExpected = () => {
+      kb.clear('target'); const e = expected();
+      $('#cexp', g).textContent = e ? nm(e.m, flat) : '¡Fin!';
+      if (e) kb.set(e.m, 'target');
+    };
+    let offInput = () => {};
+    const onNote = (ev) => {
+      if (G.done || G.paused || !G.running) { if (ev.midi) $('#cheard', g).textContent = nm(ev.midi, flat); return; }
+      const m = ev.midi; Practice.touch();
+      $('#cheard', g).textContent = nm(m, flat);
+      if (cfg.mode === 'espera') {
+        const e = notes[G.i]; if (!e) return;
+        if (match(m, e.m)) {
+          e.res = 'hit'; e.rt = A.now() - G.shownAt; G.combo++; G.maxCombo = Math.max(G.maxCombo, G.combo);
+          const first = !e.wrong.length;
+          G.score += (first ? 100 : 50) + Math.min(G.combo, 20) * 5;
+          judge(first ? (G.combo >= 5 ? `¡Racha ×${G.combo}!` : '¡Bien!') : 'Ahora sí', first ? '#4fd18b' : '#ffd166');
+          kb.flash(m, 'good', 350); G.lastHit = A.now();
+          G.i++; G.shownAt = A.now();
+          if (G.i >= notes.length) finish(); else setExpected();
+        } else {
+          if (A.now() - G.lastHit < 0.18) return; // la nota anterior aún resuena
+          e.wrong.push(m); G.errors++; G.combo = 0;
+          judge(`Era ${nm(e.m, flat)}`, '#ff6b5e'); kb.flash(m, 'bad', 400);
+        }
+      } else {
+        const tb = (ev.time - lat - G.start) / spb;
+        const cands = notes.filter((n) => !n.res && Math.abs(tb - n.t) * spb <= 0.3);
+        const ok = cands.filter((n) => match(m, n.m)).sort((a, b) => Math.abs(tb - a.t) - Math.abs(tb - b.t))[0];
+        if (ok) {
+          ok.res = 'hit'; ok.dt = (tb - ok.t) * spb; const a = Math.abs(ok.dt);
+          const q = a < 0.08 ? ['¡Perfecto!', 300, '#4fd18b', 1] : a < 0.16 ? ['Bien', 200, '#a9e5bb', 0.8] : [ok.dt < 0 ? 'Antes' : 'Tarde', 100, '#ffd166', 0.5];
+          ok.q = q[3]; G.combo++; G.maxCombo = Math.max(G.maxCombo, G.combo); G.score += q[1] + Math.min(G.combo, 30) * 5;
+          judge(q[0], q[2]); kb.flash(m, 'good', 300);
+        } else if (cands.length) {
+          cands[0].wrong.push(m); G.errors++; G.combo = 0; judge(`Era ${nm(cands[0].m, flat)}`, '#ff6b5e'); kb.flash(m, 'bad', 350);
+        } else { G.extra++; kb.flash(m, 'bad', 200); }
+      }
+      hud();
+    };
+    const meterEl = $('#gm', g);
+    const startInput = async () => {
+      if (cfg.input === 'screen') return true;
+      try {
+        offInput = await openInput(cfg.input, (e) => {
+          if (e.type === 'frame') { if (meterEl) meterEl.style.height = Math.round(e.level * 100) + '%'; return; }
+          if (e.type === 'note') onNote(e);
+        });
+        if (cfg.input === 'midi' && !Midi.count()) toast('No veo un piano MIDI conectado. Conéctalo por USB o elige otra entrada.');
+        return true;
+      } catch (err) {
+        $('#gcount', g).innerHTML = '';
+        sheet(`<h2>No puedo escucharte aquí</h2><p>${esc(inputError(cfg.input, err))}</p><p>Mientras tanto puedes jugar tocando las teclas de la pantalla.</p><div class="row"><button class="btn pri" id="useScr" type="button">Jugar con la pantalla</button><button class="btn" data-close type="button">Cerrar</button></div>`, (c, close) => {
+          $('#useScr', c).onclick = () => { close(); exit(); playGame(song, { ...cfg, input: 'screen' }); };
+        });
+        return false;
+      }
+    };
+    const begin = async () => {
+      const ok = await startInput(); if (!ok) return;
+      layout(); setExpected(); hud();
+      const cd = $('#gcount', g);
+      if (cfg.mode === 'espera') {
+        let n = 3; cd.textContent = n;
+        const it = setInterval(() => { n--; if (n <= 0) { clearInterval(it); cd.textContent = ''; G.running = true; G.shownAt = A.now(); } else cd.textContent = n; }, 600);
+        G.view = notes[0].t - 3;
+      } else {
+        const lead = song.meter; G.start = A.now() + lead * spb + 0.3; G.running = true;
+        for (let b = 0; b < lead; b++) {
+          const at = G.start - (lead - b) * spb;
+          if (cfg.input !== 'mic') A.click(b === 0, at);
+          setTimeout(() => { cd.textContent = lead - b; }, (at - A.now()) * 1000);
+        }
+        setTimeout(() => { cd.textContent = ''; }, (G.start - A.now()) * 1000);
+      }
+      loop();
+    };
+    const pxPerBeat = () => clamp(H / (cfg.mode === 'espera' ? 6 : 5.5 * spb < 1.2 ? 6 : 5), 40, 160);
+    function loop() {
+      G.raf = requestAnimationFrame(loop);
+      if (!W) return;
+      const now = A.now();
+      let beatNow;
+      if (cfg.mode === 'espera') {
+        const target = notes[Math.min(G.i, notes.length - 1)].t;
+        G.view += (target - G.view) * 0.12; beatNow = G.view;
+      } else {
+        beatNow = G.paused ? (G.pausedAt - G.start) / spb : (now - G.start) / spb;
+        if (!G.paused && G.running && !G.done) {
+          for (const n of notes) if (!n.res && (beatNow - n.t) * spb > 0.3) { n.res = 'miss'; G.combo = 0; judge('Se pasó', '#ff6b5e'); hud(); }
+          setExpected();
+          const last = notes.at(-1);
+          if (beatNow > last.t + last.d + 1) finish();
+        }
+      }
+      draw(beatNow);
+    }
+    function draw(beatNow) {
+      const c = ctx2; c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+      const ppb = pxPerBeat(); const hitY = H - 6;
+      // carriles de teclas negras
+      lanes.forEach(([x, w], m) => { if (isBlack(m)) { c.fillStyle = '#ffffff08'; c.fillRect(x, 0, w, H); } });
+      // líneas de compás
+      const meter = song.meter, pick = song.pickup || 0;
+      c.strokeStyle = '#ffffff1c'; c.lineWidth = 1;
+      for (let b = Math.ceil((beatNow - 1 - pick) / meter) * meter + pick; b < beatNow + H / ppb; b += meter) {
+        const y = hitY - (b - beatNow) * ppb; c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke();
+      }
+      c.fillStyle = '#ff5a4e'; c.fillRect(0, hitY - 2, W, 3);
+      c.font = '800 13px Nunito, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'bottom';
+      for (const n of notes) {
+        const y1 = hitY - (n.t - beatNow) * ppb; const y0 = y1 - Math.max(18, n.d * ppb - 4);
+        if (y1 < -10 || y0 > H) continue;
+        const ln = lanes.get(n.m); if (!ln) continue;
+        const [x, w] = ln; const pad = isBlack(n.m) ? 1 : 3;
+        let col = S.settings.colors ? pcColor(n.m) : '#e9e2d4';
+        if (n.res === 'hit') col = '#4fd18b'; else if (n.res === 'miss') col = '#6b3a3a';
+        const isCur = cfg.mode === 'espera' && n.i === G.i;
+        c.globalAlpha = n.res === 'hit' ? 0.55 : 1;
+        c.fillStyle = col; roundRect(c, x + pad, y0, w - pad * 2, y1 - y0, 7); c.fill();
+        if (isCur) { c.strokeStyle = '#fff'; c.lineWidth = 3; c.stroke(); }
+        c.globalAlpha = 1;
+        if (y1 - y0 > 18) { c.fillStyle = n.res === 'miss' ? '#fff' : '#16131a'; c.fillText(nm(n.m, flat), x + w / 2, y1 - 4); }
+      }
+    }
+    function roundRect(c, x, y, w, h, r) { r = Math.min(r, w / 2, h / 2); c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
+    function finish() {
+      if (G.done) return; G.done = true; kb.clear('target');
+      setTimeout(() => { offInput(); offInput = () => {}; results(); }, 500);
+    }
+    function results() {
+      const hits = notes.filter((n) => n.res === 'hit');
+      const total = notes.length;
+      let acc;
+      if (cfg.mode === 'espera') acc = hits.length / Math.max(1, hits.length + G.errors);
+      else acc = notes.reduce((a, n) => a + (n.res === 'hit' ? n.q : 0), 0) / total;
+      const st = acc >= 0.9 ? 3 : acc >= 0.75 ? 2 : acc >= 0.5 ? 1 : 0;
+      const fb = feedback(acc, hits);
+      const pr = P(); const prev = pr.best[song.id];
+      const rec = !prev || G.score > prev.score;
+      if (rec) pr.best[song.id] = { score: G.score, stars: Math.max(st, prev ? prev.stars : 0), acc: Math.round(acc * 100), date: today() };
+      else pr.best[song.id].stars = Math.max(prev.stars, st);
+      award(G.score / 25);
+      if (cfg.lesson && st >= 2) markLesson(cfg.lesson);
+      save();
+      // errores por nota
+      const byNote = {};
+      notes.forEach((n) => { const k = nm(n.m, flat); byNote[k] = byNote[k] || { ok: 0, bad: 0 }; if (n.res === 'hit' && !n.wrong.length) byNote[k].ok++; else byNote[k].bad += Math.max(1, n.wrong.length); });
+      const rows = Object.entries(byNote).sort((a, b) => b[1].bad - a[1].bad).slice(0, 6);
+      sheet(`<div class="result"><div class="bigstars">${'★'.repeat(st)}<span class="off">${'★'.repeat(3 - st)}</span></div>
+        <h2>${st === 3 ? '¡Excelente!' : st === 2 ? '¡Muy bien!' : st === 1 ? '¡Buen intento!' : 'Sigue practicando'}</h2>
+        <p class="mute" style="text-align:center">${esc(song.n)} · ${esc(tonicName(pc(song.key + cfg.tr)))} · ${cfg.tempo}%${rec ? ' · <b style="color:var(--red)">¡Nuevo récord!</b>' : ''}</p>
+        <div class="statgrid"><div><b>${Math.round(acc * 100)}%</b><span>precisión</span></div><div><b>${G.score}</b><span>puntos</span></div><div><b>${G.maxCombo}</b><span>mejor racha</span></div></div>
+        <h3>Lo bueno</h3><ul class="fb">${fb.good.map((x) => `<li>${esc(x)}</li>`).join('') || '<li>Terminaste la canción: ¡eso ya es avanzar!</li>'}</ul>
+        ${fb.bad.length ? `<h3>Para mejorar</h3><ul class="fb bad">${fb.bad.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+        <h3>Nota por nota</h3><div class="notebars">${rows.map(([k, r]) => `<div class="nr"><span>${esc(k)}</span><div class="bar"><i style="width:${Math.round((r.ok / Math.max(1, r.ok + r.bad)) * 100)}%;background:var(--ok)"></i></div><span>${r.bad ? r.bad + ' ✗' : '✓'}</span></div>`).join('')}</div>
+        <h3>Siguiente paso</h3><ul class="fb tip">${fb.tips.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+        <div class="row"><button class="btn pri big" id="ragain" type="button">${ICON.redo} Otra vez</button><button class="btn" id="rnext" type="button">${esc(fb.nextLabel)}</button><button class="btn ghost" id="rexit" type="button">Salir</button></div></div>`,
+      (c, close) => {
+        $('#ragain', c).onclick = () => { close(); exit(); playGame(song, cfg); };
+        $('#rnext', c).onclick = () => { close(); exit(); playGame(song, fb.nextCfg); };
+        $('#rexit', c).onclick = () => { close(); exit(); render(); };
+      });
+    }
+    function feedback(acc, hits) {
+      const good = [], bad = [], tips = [];
+      const total = notes.length; const clean = notes.filter((n) => n.res === 'hit' && !n.wrong.length).length;
+      if (clean >= total * 0.8) good.push(`Tocaste ${clean} de ${total} notas correctas a la primera.`);
+      else if (hits.length) good.push(`Lograste ${hits.length} de ${total} notas.`);
+      if (G.maxCombo >= 8) good.push(`Racha de ${G.maxCombo} notas seguidas sin error: buena concentración.`);
+      // compases con problemas
+      const meter = song.meter, pk = song.pickup || 0;
+      const bar = (n) => (n.t < pk ? 0 : Math.floor((n.t - pk) / meter) + 1);
+      const barErr = {};
+      notes.forEach((n) => { const e = n.wrong.length + (n.res === 'miss' ? 1 : 0); if (e) barErr[bar(n)] = (barErr[bar(n)] || 0) + e; });
+      const worst = Object.entries(barErr).sort((a, b) => b[1] - a[1]);
+      if (worst.length) {
+        const b = Number(worst[0][0]);
+        bad.push(`${b === 0 ? 'La anacrusa (inicio)' : `El compás ${b}`} tuvo más errores (${worst[0][1]}). Practícalo solo, lento, 3 veces seguidas sin error, y luego únelo al compás siguiente.`);
+      } else good.push('Ningún compás con errores.');
+      // confusiones
+      const conf = {};
+      notes.forEach((n) => n.wrong.forEach((w) => { const k = `${nm(w, flat)}→${nm(n.m, flat)}`; conf[k] = (conf[k] || 0) + 1; }));
+      const topC = Object.entries(conf).sort((a, b) => b[1] - a[1])[0];
+      if (topC) {
+        const [played, wanted] = topC[0].split('→');
+        const near = notes.some((n) => n.wrong.some((w) => Math.abs(pc(w) - pc(n.m)) <= 2 || Math.abs(pc(w) - pc(n.m)) >= 10));
+        bad.push(`Tocaste ${played} cuando iba ${wanted} (${topC[1]} ${topC[1] > 1 ? 'veces' : 'vez'}).${near ? ' Son teclas vecinas: revisa la digitación y deja cada dedo sobre su tecla.' : ''}`);
+      }
+      if (cfg.mode === 'ritmo') {
+        const ts = hits.map((n) => n.dt);
+        const perfect = hits.filter((n) => n.q === 1).length;
+        if (ts.length > 3) {
+          const mean = ts.reduce((a, b) => a + b, 0) / ts.length;
+          const sd = Math.sqrt(ts.reduce((a, b) => a + (b - mean) ** 2, 0) / ts.length);
+          if (perfect >= hits.length * 0.6) good.push(`Pulso muy estable: ${perfect} notas justo a tiempo.`);
+          if (mean < -0.05) bad.push(`Tiendes a adelantarte (${Math.round(-mean * 1000)} ms en promedio). Cuenta en voz alta y escucha el metrónomo antes de tocar.`);
+          else if (mean > 0.05) bad.push(`Llegas algo tarde (${Math.round(mean * 1000)} ms en promedio). Mira una nota por adelantado mientras tocas.`);
+          else good.push('En promedio llegas a tiempo, ni antes ni después.');
+          if (sd > 0.11) bad.push('El pulso varía bastante entre notas: practica con metrónomo y sube el tempo poco a poco.');
+        }
+        const miss = notes.filter((n) => n.res === 'miss').length;
+        if (miss > total * 0.2) bad.push(`${miss} notas pasaron sin tocarse. Baja el tempo: la precisión va antes que la velocidad.`);
+      } else {
+        const rts = hits.map((n) => n.rt).filter((x) => x > 0 && x < 20);
+        if (rts.length > 3) {
+          const avg = rts.reduce((a, b) => a + b, 0) / rts.length;
+          if (avg < 1.2) good.push(`Respondes rápido: ${avg.toFixed(1).replace('.', ',')} s por nota en promedio.`);
+          else bad.push(`Tardas ${avg.toFixed(1).replace('.', ',')} s por nota en promedio: repasa los nombres de las notas en «Leer notas».`);
+        }
+      }
+      if (G.extra > 3) bad.push(`Se escucharon ${G.extra} notas de más. Levanta bien los dedos que no tocan.`);
+      // siguiente paso
+      let nextCfg = { ...cfg }, nextLabel;
+      if (acc >= 0.9) {
+        if (cfg.mode === 'espera') { tips.push('Ya dominas las notas. Ahora prueba el modo Desafío para trabajar el ritmo.'); nextCfg = { ...cfg, mode: 'ritmo', tempo: 70 }; nextLabel = 'Desafío al 70%'; }
+        else if (cfg.tempo < 100) { tips.push(`Sube el tempo al ${cfg.tempo + 10}%.`); nextCfg = { ...cfg, tempo: cfg.tempo + 10 }; nextLabel = `Tempo ${cfg.tempo + 10}%`; }
+        else { const nt = cfg.tr === 7 ? 5 : 7; tips.push(`Tócala en ${tonicName(pc(song.key + nt))} mayor para dominar otra tonalidad.`); nextCfg = { ...cfg, tr: nt }; nextLabel = `En ${tonicName(pc(song.key + nt))}`; }
+      } else if (acc >= 0.6) {
+        tips.push('Repite una vez más concentrándote en el compás señalado.');
+        if (cfg.mode === 'ritmo') { nextCfg = { ...cfg, tempo: Math.max(40, cfg.tempo - 10) }; nextLabel = `Más lento (${Math.max(40, cfg.tempo - 10)}%)`; } else nextLabel = 'Repetir';
+      } else {
+        tips.push('Divide la canción en frases cortas y aprende una por día.');
+        if (cfg.mode === 'ritmo') { tips.push('Vuelve al modo Aprender, que espera cada nota.'); nextCfg = { ...cfg, mode: 'espera' }; nextLabel = 'Modo Aprender'; } else nextLabel = 'Repetir';
+      }
+      tips.push('Recuerda: dedos curvos, muñeca suelta y hombros relajados.');
+      return { good, bad, tips, nextCfg, nextLabel: nextLabel || 'Repetir' };
+    }
+    function exit() {
+      cancelAnimationFrame(G.raf); ro.disconnect(); offInput(); offInput = () => {};
+      g.remove(); document.body.style.overflow = '';
+      removeEventListener('hashchange', exitOnNav);
+    }
+    const exitOnNav = () => exit();
+    addEventListener('hashchange', exitOnNav);
+    $('#gx', g).onclick = () => { exit(); };
+    $('#gre', g).onclick = () => { exit(); playGame(song, cfg); };
+    $('#ghint', g) && ($('#ghint', g).onclick = () => { const e = notes[G.i]; if (!e) return; Ear.ignoreUntil = A.now() + 1.3; A.note(e.m, 0.9); kb.flash(e.m, 'heard', 900); });
+    $('#gpause', g) && ($('#gpause', g).onclick = () => {
+      if (!G.running || G.done) return;
+      if (!G.paused) { G.paused = true; G.pausedAt = A.now(); $('#gcount', g).textContent = 'Pausa'; }
+      else { G.start += A.now() - G.pausedAt + 2 * spb; G.paused = false; let n = 2; $('#gcount', g).textContent = n; const it = setInterval(() => { n--; $('#gcount', g).textContent = n > 0 ? n : ''; if (n <= 0) clearInterval(it); }, spb * 1000); }
+    });
+    begin();
+  }
+
+  // ───────────────────────── OÍDO ─────────────────────────
+  routes.oido = (v, prm) => {
+    const st = { mode: prm.mode || (stageOf(P().age) === 0 ? 'altura' : 'nota'), level: prm.level || 1, q: 0, ok: 0, cur: null, answered: false };
+    const ROUND = 10;
+    v.innerHTML = `<div class="wrap"><h1>Entrenar el oído</h1>
+      <p class="mute">Escucha, canta y responde. 10 preguntas por ronda.</p>
+      ${seg('omode', [['altura', 'Agudo o grave'], ['nota', '¿Qué nota?'], ['intervalo', 'Intervalos'], ['acorde', 'Acordes']], st.mode)}
+      <div class="row" style="margin:10px 0" id="olvlw"></div>
+      <div class="card" style="margin-top:12px"><div class="row between"><span class="pill" id="oprog"></span><span id="oscore" class="pill red"></span></div>
+        <p id="oq" style="font-size:19px;font-weight:800;margin:14px 0 6px"></p>
+        <div class="row"><button class="btn pri big" id="oplay" type="button">${ICON.play} Escuchar</button><button class="btn" id="onext" type="button" hidden>Siguiente</button></div>
+        <div class="feedback" id="ofb"></div><div id="oans"></div></div></div>`;
+    const lvlNames = { altura: null, nota: ['Do a Sol', 'Teclas blancas', 'Todas (cromático)'], intervalo: ['3.ª, 5.ª y 8.ª', '+ 2.ª, 4.ª y 6.ª', 'Todos'], acorde: ['Mayor y menor', '+ disminuido y aumentado', '+ séptimas'] };
+    const lvlUI = () => {
+      const ln = lvlNames[st.mode]; $('#olvlw', v).innerHTML = ln ? seg('olvl', ln.map((n, i) => [i + 1, n]), st.level) : '';
+      if (ln) onSeg(v, 'olvl', (x) => { st.level = Number(x); reset(); });
+    };
+    const reset = () => { st.q = 0; st.ok = 0; next(); };
+    function gen() {
+      if (st.mode === 'altura') { const a = 48 + rnd(24); let b = a + (rnd(2) ? 1 : -1) * (3 + rnd(9)); return { a, b, ans: b > a ? 'agudo' : 'grave' }; }
+      if (st.mode === 'nota') { const pool = st.level === 1 ? [0, 2, 4, 5, 7] : st.level === 2 ? [0, 2, 4, 5, 7, 9, 11] : [...Array(12).keys()]; const x = pick(pool.filter((n) => n !== 0 || rnd(3) === 0)); return { m: 60 + x, ans: x }; }
+      if (st.mode === 'intervalo') { const pool = st.level === 1 ? [4, 7, 12] : st.level === 2 ? [2, 4, 5, 7, 9, 12] : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]; const s = pick(pool); return { a: 55 + rnd(10), s, ans: s }; }
+      const pool = st.level === 1 ? ['M', 'm'] : st.level === 2 ? ['M', 'm', 'dim', 'aug'] : ['M', 'm', 'dim', 'aug', '7', 'maj7', 'm7'];
+      const c = pick(pool); return { r: 55 + rnd(8), c, ans: c };
+    }
+    function playQ() {
+      const q = st.cur; const t = A.now() + 0.05; Practice.touch();
+      if (st.mode === 'altura') { A.note(q.a, 0.8, t); A.note(q.b, 0.8, t + 0.9); }
+      if (st.mode === 'nota') { A.note(60, 0.7, t); A.note(q.m, 1, t + 1.1); }
+      if (st.mode === 'intervalo') { A.note(q.a, 0.7, t); A.note(q.a + q.s, 0.9, t + 0.8); }
+      if (st.mode === 'acorde') { const ms = CHORDS[q.c].iv.map((x) => q.r + x); A.chord(ms, 1.5, t); }
+    }
+    function next() {
+      if (st.q >= ROUND) return endRound();
+      st.cur = gen(); st.answered = false; st.q++;
+      $('#oprog', v).textContent = `Pregunta ${st.q} de ${ROUND}`; $('#oscore', v).textContent = `${st.ok} aciertos`;
+      $('#ofb', v).textContent = ''; $('#ofb', v).className = 'feedback'; $('#onext', v).hidden = true;
+      const ans = $('#oans', v);
+      if (st.mode === 'altura') { $('#oq', v).textContent = 'La segunda nota, ¿es más aguda o más grave que la primera?'; ans.innerHTML = `<div class="answers"><button data-a="agudo">Más aguda ↑</button><button data-a="grave">Más grave ↓</button></div>`; }
+      if (st.mode === 'nota') { $('#oq', v).textContent = 'Primero suena Do. ¿Qué nota suena después? Respóndela en el teclado.'; ans.innerHTML = '<div class="kbwrap" id="okb"></div>'; const kb = keyboard($('#okb', v), 60, 71, { labels: st.level < 3 ? 'white' : 'all', onPress: (m) => answer(pc(m), m) }); kb.root.style.height = '170px'; st.kb = kb; }
+      if (st.mode === 'intervalo') { $('#oq', v).textContent = '¿Qué intervalo escuchas?'; const pool = st.level === 1 ? [4, 7, 12] : st.level === 2 ? [2, 4, 5, 7, 9, 12] : INTERVALS.map((i) => i.s); ans.innerHTML = `<div class="answers">${pool.map((s) => `<button data-a="${s}">${esc(INTERVALS.find((i) => i.s === s).n)}</button>`).join('')}</div>`; }
+      if (st.mode === 'acorde') { $('#oq', v).textContent = '¿Qué tipo de acorde es?'; const pool = st.level === 1 ? ['M', 'm'] : st.level === 2 ? ['M', 'm', 'dim', 'aug'] : ['M', 'm', 'dim', 'aug', '7', 'maj7', 'm7']; ans.innerHTML = `<div class="answers">${pool.map((c) => `<button data-a="${c}">${esc(CHORDS[c].n)}</button>`).join('')}</div>`; }
+      $$('.answers button', ans).forEach((b) => b.addEventListener('click', () => answer(b.dataset.a, null, b)));
+      setTimeout(playQ, 250);
+    }
+    function answer(a, m, btn) {
+      if (st.answered) return; st.answered = true;
+      const ok = String(a) === String(st.cur.ans);
+      if (ok) st.ok++;
+      const fbEl = $('#ofb', v); fbEl.className = 'feedback ' + (ok ? 'ok' : 'no');
+      let right = '';
+      if (st.mode === 'altura') right = st.cur.ans === 'agudo' ? 'más aguda' : 'más grave';
+      if (st.mode === 'nota') { right = nm(st.cur.m); if (st.kb) { st.kb.flash(st.cur.m, 'good', 1500); if (!ok && m) st.kb.flash(m, 'bad', 1500); } }
+      if (st.mode === 'intervalo') right = INTERVALS.find((i) => i.s === st.cur.s).n;
+      if (st.mode === 'acorde') right = CHORDS[st.cur.c].n;
+      fbEl.textContent = ok ? `¡Correcto! ${right}.` : `Era ${right}. Escúchalo otra vez.`;
+      if (btn) btn.classList.add(ok ? 'ok' : 'no');
+      $$('.answers button', v).forEach((b) => { if (b.dataset.a === String(st.cur.ans)) b.classList.add('ok'); });
+      $('#oscore', v).textContent = `${st.ok} aciertos`;
+      $('#onext', v).hidden = false;
+      Practice.touch();
+    }
+    function endRound() {
+      const key = st.mode + st.level; const p = P(); p.ear[key] = Math.max(p.ear[key] || 0, st.ok); award(st.ok * 3);
+      if (prm.lesson && st.ok >= 7) markLesson(prm.lesson);
+      save();
+      $('#oq', v).textContent = `Ronda terminada: ${st.ok} de ${ROUND}.`;
+      $('#oans', v).innerHTML = `<p>${st.ok >= 9 ? '¡Oído de músico! Sube de nivel.' : st.ok >= 7 ? 'Muy bien. Una ronda más y pasa al siguiente nivel.' : 'Canta cada sonido antes de responder: la voz entrena el oído.'}</p><button class="btn pri" id="oagain" type="button">Otra ronda</button>`;
+      $('#oagain', v).onclick = reset; $('#onext', v).hidden = true; $('#ofb', v).textContent = '';
+    }
+    onSeg(v, 'omode', (x) => { st.mode = x; st.level = 1; lvlUI(); reset(); });
+    $('#oplay', v).onclick = playQ; $('#onext', v).onclick = next;
+    lvlUI(); next();
+  };
+
+  // ───────────────────────── RITMO ─────────────────────────
+  const RUNITS = {
+    q: { b: 1, syl: 'ta', notes: [0] }, e2: { b: 1, syl: 'ti-ti', notes: [0, 0.5] }, h: { b: 2, syl: 'ta-a', notes: [0] }, qr: { b: 1, syl: 'sh', notes: [] },
+    w: { b: 4, syl: 'ta-a-a-a', notes: [0] }, hd: { b: 3, syl: 'ta-a-a', notes: [0] }, s4: { b: 1, syl: 'ti-ka-ti-ka', notes: [0, 0.25, 0.5, 0.75] }, qde: { b: 2, syl: 'ta-i-ti', notes: [0, 1.5] },
+  };
+  const RLEVELS = [['q', 'e2'], ['q', 'e2', 'h', 'qr'], ['q', 'e2', 'h', 'qr', 'w', 'hd'], ['q', 'e2', 'h', 'qr', 's4', 'qde', 'hd']];
+  function genBar(units) {
+    const out = []; let left = 4;
+    while (left > 0) { const opts = units.filter((u) => RUNITS[u].b <= left && !(u === 'qr' && out.at(-1) === 'qr')); const u = pick(opts); out.push(u); left -= RUNITS[u].b; }
+    if (out.every((u) => u === 'qr')) out[0] = 'q';
+    return out;
+  }
+  function rhythmSVG(bars) {
+    const all = bars.flat(); const W = 40 + bars.length * 8 + all.reduce((a, u) => a + Math.max(52, RUNITS[u].b * 48) , 0);
+    const y = 60; let x = 16; let s = `<svg class="staff" viewBox="0 0 ${W} 110" style="min-width:${Math.round(W * 0.95)}px" role="img" aria-label="Patrón rítmico"><line x1="6" x2="${W - 6}" y1="${y}" y2="${y}" stroke="currentColor" stroke-width="1.2"/>`;
+    const head = (cx, hollow) => `<ellipse cx="${cx}" cy="${y}" rx="7.5" ry="5.4" transform="rotate(-20 ${cx} ${y})" fill="${hollow ? 'none' : 'currentColor'}" stroke="currentColor" stroke-width="2"/>`;
+    const stem = (cx) => `<line x1="${cx + 6.6}" x2="${cx + 6.6}" y1="${y - 2}" y2="${y - 38}" stroke="currentColor" stroke-width="2"/>`;
+    const lab = (cx, t) => `<text x="${cx}" y="${y + 34}" text-anchor="middle" font-size="15" font-family="Nunito,sans-serif" font-weight="800" fill="currentColor">${t}</text>`;
+    bars.forEach((bar, bi) => {
+      bar.forEach((u) => {
+        const w = Math.max(52, RUNITS[u].b * 48); const cx = x + 14;
+        if (u === 'q') s += head(cx) + stem(cx);
+        if (u === 'h') s += head(cx, true) + stem(cx);
+        if (u === 'w') s += head(cx, true);
+        if (u === 'hd') s += head(cx, true) + stem(cx) + `<circle cx="${cx + 14}" cy="${y - 3}" r="2.6" fill="currentColor"/>`;
+        if (u === 'qr') s += `<text x="${cx - 6}" y="${y + 14}" font-size="34" fill="currentColor" font-family="${'Noto Music'}">𝄽</text>`;
+        if (u === 'e2' || u === 's4') {
+          const n = u === 'e2' ? 2 : 4; const gap = u === 'e2' ? 22 : 12;
+          for (let i = 0; i < n; i++) s += head(cx + i * gap) + stem(cx + i * gap);
+          s += `<rect x="${cx + 5.6}" y="${y - 40}" width="${(n - 1) * gap + 2}" height="5" fill="currentColor"/>`;
+          if (n === 4) s += `<rect x="${cx + 5.6}" y="${y - 32}" width="${(n - 1) * gap + 2}" height="4" fill="currentColor"/>`;
+        }
+        if (u === 'qde') { s += head(cx) + stem(cx) + `<circle cx="${cx + 14}" cy="${y - 3}" r="2.6" fill="currentColor"/>` + head(cx + 40) + stem(cx + 40) + `<path d="M${cx + 46.6} ${y - 38} q10 8 6 20" stroke="currentColor" stroke-width="2.4" fill="none"/>`; }
+        s += lab(cx + (u === 'e2' ? 11 : u === 's4' ? 18 : 0), RUNITS[u].syl);
+        x += w;
+      });
+      if (bi < bars.length - 1) { s += `<line x1="${x}" x2="${x}" y1="${y - 24}" y2="${y + 24}" stroke="currentColor" stroke-width="1.5"/>`; x += 8; }
+    });
+    s += `<line x1="${W - 14}" x2="${W - 14}" y1="${y - 24}" y2="${y + 24}" stroke="currentColor" stroke-width="1.5"/><line x1="${W - 9}" x2="${W - 9}" y1="${y - 24}" y2="${y + 24}" stroke="currentColor" stroke-width="4"/>`;
+    return s + '</svg>';
+  }
+  routes.ritmo = (v, prm) => {
+    const st = { level: prm.level || Math.min(4, stageOf(P().age) + 1), bpm: 72, bars: null, onsets: [], taps: [], rec: false, t0: 0, useMic: false };
+    v.innerHTML = `<div class="wrap"><h1>Ritmo</h1><p class="mute">Sílabas rítmicas del método Kodály. Escucha el patrón, luego tócalo con palmas en la pantalla o en tu piano.</p>
+      ${seg('rlvl', [[1, 'Nivel 1'], [2, 'Nivel 2'], [3, 'Nivel 3'], [4, 'Nivel 4']], st.level)}
+      <div class="card" style="margin-top:12px"><div id="rsvg" class="scroll"></div>
+        <div class="row between"><label class="f" style="flex:1;min-width:200px"><span>Tempo: <b id="rbv">${st.bpm}</b> ppm</span><input type="range" id="rbpm" min="50" max="120" step="2" value="${st.bpm}"></label><label class="switch">Usar mi piano (micrófono) <input type="checkbox" id="rmic"></label></div>
+        <div class="beats" id="rbeats">${'<i></i>'.repeat(4)}</div>
+        <div class="row"><button class="btn" id="rlisten" type="button">${ICON.ear} Escuchar</button><button class="btn pri" id="rgo" type="button">${ICON.play} Tocar</button><button class="btn ghost" id="rnew" type="button">Nuevo patrón</button></div>
+        <button class="pad" id="rpad" type="button" style="margin-top:14px">Toca aquí</button>
+        <div class="timeline" id="rtl" aria-hidden="true"></div><div class="feedback" id="rfb"></div></div></div>`;
+    const timers = []; let offMic = () => {};
+    const newPattern = () => { st.bars = [genBar(RLEVELS[st.level - 1]), genBar(RLEVELS[st.level - 1])]; $('#rsvg', v).innerHTML = rhythmSVG(st.bars); $('#rtl', v).innerHTML = ''; $('#rfb', v).textContent = ''; computeOnsets(); };
+    const computeOnsets = () => { st.onsets = []; let b = 0; st.bars.flat().forEach((u) => { RUNITS[u].notes.forEach((o) => st.onsets.push(b + o)); b += RUNITS[u].b; }); };
+    const spb = () => 60 / st.bpm;
+    const beatsUI = (startAt, count) => { const dots = $$('#rbeats i', v); for (let i = 0; i < count; i++) { const at = startAt + i * spb(); timers.push(setTimeout(() => { dots.forEach((d, j) => { d.classList.toggle('on', j === i % 4); d.classList.toggle('acc', j === 0); }); }, (at - A.now()) * 1000)); } timers.push(setTimeout(() => dots.forEach((d) => d.classList.remove('on')), (startAt + count * spb() - A.now()) * 1000)); };
+    const listen = () => { Practice.touch(); const t0 = A.now() + 0.4; for (let i = 0; i < 4; i++) A.click(i === 0, t0 + i * spb(), true); const s = t0 + 4 * spb(); st.onsets.forEach((o) => A.note(72, 0.18, s + o * spb(), 0.7)); for (let i = 0; i < 8; i++) A.click(i % 4 === 0, s + i * spb(), true); beatsUI(t0, 12); };
+    const go2 = async () => {
+      if (st.rec) return; Practice.touch();
+      if (st.useMic && !Ear.on) { try { await Ear.start(); offMic = Ear.sub((e) => { if (e.type === 'note') tap(e.time - S.settings.latency); }); } catch (err) { toast(inputError('mic', err)); $('#rmic', v).checked = false; st.useMic = false; } }
+      st.taps = []; $('#rtl', v).innerHTML = ''; $('#rfb', v).textContent = 'Escucha 4 tiempos y entra…';
+      const t0 = A.now() + 0.4; for (let i = 0; i < 4; i++) A.click(i === 0, t0 + i * spb());
+      st.t0 = t0 + 4 * spb(); st.rec = true;
+      if (!st.useMic) for (let i = 0; i < 8; i++) A.click(i % 4 === 0, st.t0 + i * spb(), true);
+      beatsUI(t0, 12);
+      timers.push(setTimeout(grade, (st.t0 + 8 * spb() + 0.4 - A.now()) * 1000));
+    };
+    const tap = (t = A.now()) => { if (!st.rec) { A.note(72, 0.15); return; } st.taps.push((t - st.t0) / spb()); if (!st.useMic) A.note(72, 0.12, 0, 0.6); };
+    function grade() {
+      st.rec = false;
+      const tol = 0.17 / spb(); const used = new Set(); let ok = 0; let early = 0, late = 0;
+      const marks = st.onsets.map((o) => { let bi = -1, bd = 9; st.taps.forEach((t, i) => { if (!used.has(i) && Math.abs(t - o) < bd) { bd = Math.abs(t - o); bi = i; } }); const hit = bi >= 0 && bd <= tol; if (hit) { used.add(bi); ok++; const d = st.taps[bi] - o; if (d < -0.05 / spb()) early++; else if (d > 0.05 / spb()) late++; } return hit; });
+      const extra = st.taps.length - used.size;
+      const tl = $('#rtl', v);
+      tl.innerHTML = st.onsets.map((o, i) => `<i style="left:${(o / 8) * 96 + 2}%;background:${marks[i] ? 'var(--ok)' : 'var(--bad)'}"></i>`).join('') + st.taps.map((t, i) => `<u class="${used.has(i) ? 'ok' : 'no'}" style="left:${clamp((t / 8) * 96 + 2, 0, 100)}%"></u>`).join('');
+      const pct = Math.round((ok / st.onsets.length) * 100) - extra * 5;
+      const fb = $('#rfb', v); fb.className = 'feedback ' + (pct >= 80 ? 'ok' : 'no');
+      fb.textContent = `${Math.max(0, pct)}% · ${ok}/${st.onsets.length} golpes a tiempo${extra > 0 ? ` · ${extra} de más` : ''}${early > late + 1 ? ' · te adelantas un poco' : late > early + 1 ? ' · te atrasas un poco' : ''}`;
+      const p = P(); p.rhythm[st.level] = Math.max(p.rhythm[st.level] || 0, pct); award(Math.max(0, pct) / 10);
+      if (prm.lesson && pct >= 80) markLesson(prm.lesson);
+      save();
+    }
+    const pad = $('#rpad', v);
+    pad.addEventListener('pointerdown', (e) => { e.preventDefault(); tap(); });
+    const onKey = (e) => { if (e.code === 'Space' && !e.repeat && document.activeElement?.tagName !== 'INPUT') { e.preventDefault(); tap(); } };
+    addEventListener('keydown', onKey);
+    onSeg(v, 'rlvl', (x) => { st.level = Number(x); newPattern(); });
+    $('#rbpm', v).oninput = (e) => { st.bpm = Number(e.target.value); $('#rbv', v).textContent = st.bpm; };
+    $('#rmic', v).onchange = (e) => { st.useMic = e.target.checked; if (!st.useMic) { offMic(); Ear.stop(); } };
+    $('#rlisten', v).onclick = listen; $('#rgo', v).onclick = go2; $('#rnew', v).onclick = newPattern;
+    newPattern();
+    return () => { timers.forEach(clearTimeout); removeEventListener('keydown', onKey); offMic(); Ear.stop(); };
+  };
+
+  // ───────────────────────── LECTURA ─────────────────────────
+  routes.lectura = (v, prm) => {
+    const st = { clef: prm.clef || 'sol', level: prm.level || 1, timed: !!prm.timed, input: 'screen', cur: null, n: 0, ok: 0, errs: {}, t0: 0, running: false, timer: 0 };
+    const TOTAL = 20;
+    v.innerHTML = `<div class="wrap"><h1>Leer notas</h1><p class="mute">Lee la nota y tócala. Puedes responder en la pantalla o tocándola en tu piano real.</p>
+      <div style="display:grid;gap:10px">${seg('lclef', [['sol', 'Clave de Sol'], ['fa', 'Clave de Fa'], ['ambas', 'Ambas']], st.clef)}
+      ${seg('llvl', [[1, 'Nivel 1'], [2, 'Nivel 2'], [3, 'Líneas adicionales'], [4, 'Con alteraciones']], st.level)}
+      <div class="row">${seg('lmode', [['n', '20 notas'], ['t', 'Contrarreloj 60 s']], st.timed ? 't' : 'n')}${seg('linput', [['screen', 'Pantalla'], ['mic', 'Micrófono'], ['midi', 'MIDI']], st.input)}</div></div>
+      <div class="card" style="margin-top:12px"><div class="row between"><span class="pill" id="lprog"></span><span class="pill red" id="lscore"></span></div>
+        <div id="lstaff" style="max-width:420px;margin:0 auto"></div><div class="feedback" id="lfb"></div>
+        <div class="kbwrap" id="lkb"></div><div class="row" style="margin-top:12px"><button class="btn pri" id="lgo" type="button">${ICON.play} Empezar</button></div><div id="lres"></div></div></div>`;
+    let off = () => {};
+    const ranges = { sol: [[60, 67], [60, 72], [55, 84], [55, 84]], fa: [[48, 55], [43, 60], [36, 62], [36, 62]] };
+    const kb = keyboard($('#lkb', v), 60, 71, { labels: 'none', onPress: (m) => { if (st.input === 'screen') answer(m); } });
+    kb.root.style.height = '170px';
+    const gen = () => {
+      const clef = st.clef === 'ambas' ? (rnd(2) ? 'sol' : 'fa') : st.clef;
+      const [a, b] = ranges[clef][st.level - 1];
+      let m, n; let guard = 0;
+      do { m = a + rnd(b - a + 1); guard++; } while ((st.level < 4 && isBlack(m)) || (st.cur && m === st.cur.n.m && guard < 20));
+      n = isBlack(m) ? spellDefault(m, rnd(2) === 0) : spellDefault(m);
+      return { clef, n };
+    };
+    const show = () => { $('#lstaff', v).innerHTML = staffSVG([st.cur.n], st.cur.clef, { w: 260, label: 'Nota para leer' }); };
+    const next = () => { st.cur = gen(); show(); st.shown = performance.now(); upd(); };
+    const upd = () => { $('#lprog', v).textContent = st.timed ? `${Math.max(0, 60 - Math.floor((performance.now() - st.t0) / 1000))} s` : `Nota ${Math.min(st.n + 1, TOTAL)} de ${TOTAL}`; $('#lscore', v).textContent = `${st.ok} correctas`; };
+    function answer(m) {
+      if (!st.running) return; Practice.touch();
+      const good = S.settings.octaveFree || st.input === 'screen' ? pc(m) === pc(st.cur.n.m) : m === st.cur.n.m;
+      const fb = $('#lfb', v); fb.className = 'feedback ' + (good ? 'ok' : 'no');
+      const name = letterName(st.cur.n.l, st.cur.n.a);
+      fb.textContent = good ? `¡${name}!` : `Era ${name} ${octOf(st.cur.n.m)}`;
+      if (good) st.ok++; else st.errs[name] = (st.errs[name] || 0) + 1;
+      if (st.input === 'screen') { kb.flash(60 + pc(st.cur.n.m), 'good', 500); if (!good) kb.flash(m, 'bad', 500); }
+      st.n++;
+      if (!st.timed && st.n >= TOTAL) return end();
+      setTimeout(() => st.running && next(), good ? 250 : 900);
+    }
+    async function start() {
+      off(); off = () => {};
+      if (st.input !== 'screen') { try { off = await openInput(st.input, (e) => { if (e.type === 'note') answer(e.midi); }); } catch (err) { toast(inputError(st.input, err)); return; } }
+      st.n = 0; st.ok = 0; st.errs = {}; st.running = true; st.t0 = performance.now(); $('#lres', v).innerHTML = ''; $('#lgo', v).textContent = 'Reiniciar';
+      clearInterval(st.timer); if (st.timed) st.timer = setInterval(() => { upd(); if (performance.now() - st.t0 > 60000) end(); }, 250);
+      next();
+    }
+    function end() {
+      st.running = false; clearInterval(st.timer); off(); off = () => {};
+      const key = st.clef + st.level + (st.timed ? 't' : 'n'); const p = P(); p.read[key] = Math.max(p.read[key] || 0, st.ok); award(st.ok * 2);
+      if (prm.lesson && (st.timed ? st.ok >= 15 : st.ok >= 16)) markLesson(prm.lesson);
+      save();
+      const errs = Object.entries(st.errs).sort((a, b) => b[1] - a[1]);
+      $('#lres', v).innerHTML = `<h3 style="margin-top:14px">${st.ok} correctas de ${st.n}</h3>${errs.length ? `<p>Repasa: <b>${errs.slice(0, 4).map(([k, n]) => `${esc(k)} (${n})`).join(', ')}</b>. Usa notas guía: Do central, Sol en clave de Sol y Fa en clave de Fa.</p>` : '<p>¡Sin errores! Pasa al siguiente nivel.</p>'}`;
+      upd();
+    }
+    onSeg(v, 'lclef', (x) => { st.clef = x; st.running = false; st.cur = gen(); show(); });
+    onSeg(v, 'llvl', (x) => { st.level = Number(x); kb.labels(st.level >= 4 ? 'none' : 'none'); st.running = false; st.cur = gen(); show(); });
+    onSeg(v, 'lmode', (x) => { st.timed = x === 't'; st.running = false; });
+    onSeg(v, 'linput', (x) => { st.input = x; st.running = false; off(); off = () => {}; });
+    $('#lgo', v).onclick = start;
+    st.cur = gen(); show(); upd();
+    return () => { clearInterval(st.timer); off(); };
+  };
+
+  // ───────────────────────── METRÓNOMO ─────────────────────────
+  routes.metronomo = (v, prm) => {
+    const st = { bpm: prm.bpm || 80, meter: prm.meter || 4, sub: prm.sub || 1, on: false, next: 0, beat: 0, timer: 0, taps: [] };
+    v.innerHTML = `<div class="wrap" style="max-width:640px"><h1>Metrónomo</h1>
+      <div class="card"><div class="bpm" id="mbpm">${st.bpm}</div><p class="mute" style="text-align:center" id="mname">${tempoName(st.bpm)}</p>
+        <div class="row" style="justify-content:center"><button class="btn" id="mm5" type="button">−5</button><button class="btn" id="mm1" type="button">−1</button><button class="btn" id="mp1" type="button">+1</button><button class="btn" id="mp5" type="button">+5</button></div>
+        <input type="range" id="mrange" min="30" max="220" value="${st.bpm}" aria-label="Pulsaciones por minuto">
+        <div class="beats" id="mbeats"></div>
+        <div style="display:grid;gap:10px">${seg('mmeter', [[2, '2/4'], [3, '3/4'], [4, '4/4'], [6, '6/8']], st.meter)}${seg('msub', [[1, 'Negras'], [2, 'Corcheas'], [3, 'Tresillos'], [4, 'Semicorcheas']], st.sub)}</div>
+        <div class="row" style="margin-top:14px"><button class="btn pri big" id="mgo" type="button">${ICON.play} Iniciar</button><button class="btn big" id="mtap" type="button">Marcar tempo (tap)</button></div></div>
+      <div class="notice" style="margin-top:14px"><b>Cómo usarlo:</b> practica lento hasta tocar sin errores 3 veces seguidas; luego sube 4 ppm. Anota cada día el tempo logrado.</div></div>`;
+    const beatsEl = $('#mbeats', v);
+    const drawBeats = () => { beatsEl.innerHTML = Array.from({ length: st.meter }, (_, i) => `<i class="${i === 0 ? 'acc' : ''}"></i>`).join(''); };
+    const setB = (b) => { st.bpm = clamp(Math.round(b), 30, 220); $('#mbpm', v).textContent = st.bpm; $('#mname', v).textContent = tempoName(st.bpm); $('#mrange', v).value = st.bpm; };
+    const sched = () => {
+      const c = A.get();
+      const beatDur = st.meter === 6 ? 60 / st.bpm / 1 : 60 / st.bpm;
+      while (st.next < c.currentTime + 0.12) {
+        const b = st.beat % (st.meter * st.sub); const isBeat = b % st.sub === 0; const bi = Math.floor(b / st.sub);
+        A.click(b === 0, st.next, !isBeat);
+        if (isBeat) { const at = st.next; setTimeout(() => { $$('i', beatsEl).forEach((d, j) => d.classList.toggle('on', j === bi)); }, Math.max(0, (at - c.currentTime) * 1000)); }
+        st.next += beatDur / st.sub; st.beat++;
+      }
+      Practice.touch();
+    };
+    const toggle = () => {
+      st.on = !st.on; $('#mgo', v).innerHTML = st.on ? `${ICON.stop} Detener` : `${ICON.play} Iniciar`;
+      if (st.on) { st.next = A.now() + 0.08; st.beat = 0; st.timer = setInterval(sched, 25); } else { clearInterval(st.timer); $$('i', beatsEl).forEach((d) => d.classList.remove('on')); }
+    };
+    [['mm5', -5], ['mm1', -1], ['mp1', 1], ['mp5', 5]].forEach(([id, d]) => ($('#' + id, v).onclick = () => setB(st.bpm + d)));
+    $('#mrange', v).oninput = (e) => setB(Number(e.target.value));
+    onSeg(v, 'mmeter', (x) => { st.meter = Number(x); st.beat = 0; drawBeats(); });
+    onSeg(v, 'msub', (x) => { st.sub = Number(x); st.beat = 0; });
+    $('#mgo', v).onclick = toggle;
+    $('#mtap', v).onclick = () => { const t = performance.now(); st.taps = st.taps.filter((x) => t - x < 2500).concat(t); if (st.taps.length > 1) { const d = (st.taps.at(-1) - st.taps[0]) / (st.taps.length - 1); setB(60000 / d); } A.click(false); };
+    drawBeats();
+    if (prm.lesson) markLesson(prm.lesson);
+    return () => clearInterval(st.timer);
+  };
+
+  // ───────────────────────── DETECTOR / AFINADOR ─────────────────────────
+  routes.detector = (v) => {
+    v.innerHTML = `<div class="wrap" style="max-width:820px"><h1>¿Qué nota toqué?</h1><p class="mute">Toca o canta: la app muestra la nota, su octava, la afinación y dónde está en el teclado y el pentagrama. Ideal para comprobar que tocas la tecla correcta.</p>
+      <div class="card"><div class="row between"><button class="btn pri big" id="dgo" type="button">${ICON.mic} Escuchar</button><span class="mute small" id="dhz">— Hz</span></div>
+      <div class="notebig" id="dnote">·</div><div class="tuner" aria-hidden="true"><i id="dneedle"></i></div><p class="mute small" style="text-align:center" id="dcents">Afinación</p>
+      <div id="dstaff" style="max-width:300px;margin:0 auto"></div>
+      <div class="kbwrap" id="dkb"></div>
+      <div class="row between" style="margin-top:12px"><h3 style="margin:0">Notas tocadas</h3><div class="row"><button class="btn sm" id="dcopy" type="button">Copiar</button><button class="btn sm ghost" id="dclr" type="button">Borrar</button></div></div>
+      <div class="history" id="dhist"></div>
+      <label class="f" style="margin-top:14px">Sensibilidad del micrófono<input type="range" id="dsens" min="0" max="1" step="0.05" value="${S.settings.sens}"></label></div></div>`;
+    const kb = keyboard($('#dkb', v), 36, 84, { labels: 'c', sound: false, minKey: 26 });
+    kb.root.style.height = '150px';
+    setTimeout(() => kb.scrollTo(60), 30);
+    const hist = []; let off = () => {}; let lastShow = 0;
+    const histUI = () => { $('#dhist', v).innerHTML = hist.slice(-40).map((m) => `<span style="border-left:4px solid ${pcColor(m)}">${esc(nmo(m))}</span>`).join(''); };
+    const onE = (e) => {
+      if (e.type === 'note') { hist.push(e.midi); histUI(); kb.flash(e.midi, 'heard', 400); Practice.touch(); return; }
+      const now = performance.now();
+      if (e.midi !== null && e.midi !== undefined) {
+        lastShow = now;
+        $('#dnote', v).innerHTML = `${esc(nm(e.midi))}<small style="font-size:.35em">${octOf(e.midi)}</small>`;
+        $('#dhz', v).textContent = `${e.f.toFixed(1)} Hz`;
+        $('#dneedle', v).style.left = `${50 + clamp(e.cents, -50, 50)}%`;
+        $('#dcents', v).textContent = Math.abs(e.cents) <= 5 ? 'Afinado' : e.cents > 0 ? `${e.cents} cents alto` : `${-e.cents} cents bajo`;
+        $('#dstaff', v).innerHTML = staffSVG([spellDefault(e.midi)], e.midi >= 60 ? 'sol' : 'fa', { w: 220, label: 'Nota detectada' });
+      } else if (now - lastShow > 900) { $('#dnote', v).textContent = '·'; }
+    };
+    $('#dgo', v).onclick = async () => {
+      if (Ear.on) { off(); off = () => {}; Ear.stop(); $('#dgo', v).innerHTML = `${ICON.mic} Escuchar`; return; }
+      try { await Ear.start(); off = Ear.sub(onE); $('#dgo', v).innerHTML = `${ICON.stop} Detener`; } catch (err) { sheet(`<h2>Micrófono no disponible</h2><p>${esc(inputError('mic', err))}</p><button class="btn pri" data-close type="button">Entendido</button>`); }
+    };
+    $('#dsens', v).oninput = (e) => { S.settings.sens = Number(e.target.value); save(); };
+    $('#dclr', v).onclick = () => { hist.length = 0; histUI(); };
+    $('#dcopy', v).onclick = () => { const txt = hist.map((m) => nmo(m)).join(' '); navigator.clipboard?.writeText(txt).then(() => toast('Notas copiadas'), () => toast('No se pudo copiar')); };
+    return () => { off(); Ear.stop(); };
+  };
+
+  // ───────────────────────── MÁS ─────────────────────────
+  routes.mas = (v) => {
+    v.innerHTML = `<div class="wrap"><h1>Más herramientas</h1><div class="grid">
+      ${[['oido', 'ear', 'Entrenar el oído', 'Agudo/grave, notas, intervalos y acordes'], ['ritmo', 'drum', 'Ritmo', 'Patrones Kodály con palmas o piano'], ['lectura', 'eye', 'Leer notas', 'Claves de Sol y Fa, contrarreloj'], ['metronomo', 'metro', 'Metrónomo', 'Compases, subdivisión y tap'], ['detector', 'tune', '¿Qué nota toqué?', 'Detector de notas y afinador'], ['progreso', 'chart', 'Progreso', 'Alumnos, estrellas y minutos'], ['guia', 'book', 'Guía del profesor', 'Métodos y consejos por edad'], ['ajustes', 'gear', 'Ajustes', 'Nombres de notas, micrófono e instalación']]
+        .map(([r, ic, t, d]) => `<a class="card tile" href="#${r}"><div class="ic">${ICON[ic]}</div><div><h3>${t}</h3><p>${d}</p></div></a>`).join('')}</div></div>`;
+  };
+
+  // ───────────────────────── PROGRESO ─────────────────────────
+  routes.progreso = (v) => {
+    const p = P();
+    const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - (6 - i)); const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; return [d.toLocaleDateString('es', { weekday: 'short' }), Math.round(p.minutes[k] || 0)]; });
+    const maxM = Math.max(GOAL_MIN[stageOf(p.age)], ...days.map((d) => d[1]));
+    const totalStars = Object.values(p.best).reduce((a, b) => a + (b.stars || 0), 0);
+    v.innerHTML = `<div class="wrap"><h1>Progreso de ${esc(p.name)}</h1>
+      <div class="statgrid"><div><b>${levelOf(p.xp)}</b><span>nivel</span></div><div><b>${totalStars}</b><span>estrellas</span></div><div><b>${streak(p)}</b><span>días seguidos</span></div></div>
+      <div class="card"><h3>Minutos de práctica · últimos 7 días</h3><div class="notebars">${days.map(([d, m]) => `<div class="nr"><span>${esc(d)}</span><div class="bar"><i style="width:${(m / maxM) * 100}%"></i></div><span>${m}′</span></div>`).join('')}</div><p class="mute small">Meta diaria para su etapa: ${GOAL_MIN[stageOf(p.age)]} minutos.</p></div>
+      <div class="sec"><h2>Canciones</h2></div>
+      <div class="card">${SONGS.map((s) => { const b = p.best[s.id]; return `<div class="row between" style="padding:6px 0;border-bottom:1px solid var(--line)"><span><b>${esc(s.n)}</b><br><span class="mute small">${b ? `${b.score} pts · ${b.acc}% · ${esc(b.date)}` : 'Sin jugar'}</span></span>${stars(b ? b.stars : 0)}</div>`; }).join('')}</div>
+      <div class="sec"><h2>Lecciones por etapa</h2></div>
+      <div class="card age-steps">${STAGES.map((s) => { const n = s.lessons.filter((l) => p.done[l.id]).length; return `<div class="st"><b>${esc(s.ages)}</b><div class="bar" style="height:28px"><i style="width:${(n / s.lessons.length) * 100}%;background:${s.color}"></i></div></div>`; }).join('')}</div>
+      <div class="sec"><h2>Alumnos en este celular</h2><p class="mute small">Cada niño o adulto tiene su propio progreso. Los datos quedan solo en este dispositivo.</p></div>
+      <div class="grid">${S.profiles.map((x) => `<div class="card tile"><span class="avatar" style="background:${x.color};width:48px;height:48px">${esc(x.name.slice(0, 1).toUpperCase())}</span><div style="flex:1"><h3>${esc(x.name)}</h3><p>${x.age >= 21 ? 'Adulto' : x.age + ' años'} · ${esc(STAGES[stageOf(x.age)].n)} · nivel ${levelOf(x.xp)}</p></div><button class="btn sm" data-use="${x.id}" type="button">${x.id === S.cur ? 'Activo' : 'Usar'}</button></div>`).join('')}
+        <button class="card tile" id="padd" type="button"><div class="ic"><b style="font-size:26px">+</b></div><div><h3>Nuevo alumno</h3><p>Niño, joven o adulto</p></div></button></div>
+      ${S.cur ? `<div class="row" style="margin-top:14px"><button class="btn" id="pedit" type="button">Editar a ${esc(p.name)}</button><button class="btn ghost" id="pdel" type="button">Eliminar alumno</button></div>` : ''}</div>`;
+    $$('[data-use]', v).forEach((b) => b.addEventListener('click', () => { S.cur = b.dataset.use; save(); renderWho(); render(); }));
+    $('#padd', v).onclick = () => profileForm();
+    $('#pedit', v) && ($('#pedit', v).onclick = () => profileForm(p));
+    $('#pdel', v) && ($('#pdel', v).onclick = () => sheet(`<h2>¿Eliminar a ${esc(p.name)}?</h2><p>Se borrará su progreso de este celular. No se puede deshacer.</p><div class="row"><button class="btn pri" id="pdok" type="button">Eliminar</button><button class="btn" data-close type="button">Cancelar</button></div>`, (c, close) => { $('#pdok', c).onclick = () => { S.profiles = S.profiles.filter((x) => x.id !== p.id); S.cur = S.profiles[0]?.id || null; save(); close(); renderWho(); render(); }; }));
+  };
+  function profileForm(edit) {
+    let color = edit ? edit.color : COLORS[S.profiles.length % COLORS.length];
+    sheet(`<h2>${edit ? 'Editar alumno' : 'Nuevo alumno'}</h2>
+      <div style="display:grid;gap:12px"><label class="f">Nombre<input type="text" id="pfn" maxlength="24" value="${edit ? esc(edit.name) : ''}" placeholder="Ej.: Sofía" autocomplete="off"></label>
+      <label class="f">Edad<select id="pfa">${Array.from({ length: 18 }, (_, i) => i + 3).map((a) => `<option value="${a}" ${edit && edit.age === a ? 'selected' : !edit && a === 7 ? 'selected' : ''}>${a} años</option>`).join('')}<option value="21" ${edit && edit.age >= 21 ? 'selected' : ''}>Adulto (21+)</option></select></label>
+      <div class="f">Color<div class="row" id="pfc">${COLORS.map((c) => `<button type="button" data-c="${c}" aria-label="Color" style="width:44px;height:44px;border-radius:50%;border:3px solid ${c === color ? 'var(--ink)' : 'transparent'};background:${c};cursor:pointer"></button>`).join('')}</div></div>
+      <p class="mute small" id="pfs"></p></div>
+      <div class="row" style="margin-top:14px"><button class="btn pri big" id="pfok" type="button">Guardar</button><button class="btn ghost" data-close type="button">Cancelar</button></div>`,
+    (c, close) => {
+      const upd = () => { const a = Number($('#pfa', c).value); const s = STAGES[stageOf(a)]; $('#pfs', c).textContent = `Etapa sugerida: ${s.n} (${s.ages}) · sesiones de ${s.min} minutos.`; };
+      $('#pfa', c).onchange = upd; upd();
+      $('#pfc', c).addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; color = b.dataset.c; $$('#pfc button', c).forEach((x) => (x.style.borderColor = x === b ? 'var(--ink)' : 'transparent')); });
+      $('#pfok', c).onclick = () => {
+        const name = $('#pfn', c).value.trim(); if (!name) { $('#pfn', c).focus(); return; }
+        const age = Number($('#pfa', c).value);
+        if (edit) Object.assign(edit, { name, age, color }); else { const np = newProfile(name, age, color); S.profiles.push(np); S.cur = np.id; }
+        S.welcomed = true; save(); close(); renderWho(); render();
+      };
+      setTimeout(() => $('#pfn', c)?.focus(), 50);
+    });
+  }
+  function whoSheet() {
+    sheet(`<h2>¿Quién va a tocar?</h2><div style="display:grid;gap:8px">${S.profiles.map((x) => `<button class="card tile" data-p="${x.id}" type="button"><span class="avatar" style="background:${x.color}">${esc(x.name.slice(0, 1).toUpperCase())}</span><div><h3>${esc(x.name)}</h3><p>${x.age >= 21 ? 'Adulto' : x.age + ' años'} · nivel ${levelOf(x.xp)}${x.id === S.cur ? ' · activo' : ''}</p></div></button>`).join('')}
+      <button class="card tile" id="wadd" type="button"><div class="ic"><b style="font-size:26px">+</b></div><div><h3>Nuevo alumno</h3><p>Cada uno guarda su progreso</p></div></button></div>
+      <div class="row" style="margin-top:12px"><button class="btn ghost" data-close type="button">Cerrar</button></div>`,
+    (c, close) => {
+      $$('[data-p]', c).forEach((b) => b.addEventListener('click', () => { S.cur = b.dataset.p; save(); close(); renderWho(); render(); }));
+      $('#wadd', c).onclick = () => { close(); profileForm(); };
+    });
+  }
+
+  // ───────────────────────── GUÍA DEL PROFESOR ─────────────────────────
+  routes.guia = (v) => {
+    const methods = [
+      ['Suzuki', 'Desde los 3 años. Aprender como la lengua materna: escuchar mucho, imitar, repetir, con el padre o la madre como «profesor en casa». La lectura llega después.', 'Modo Aprender + escuchar la canción antes de tocar.'],
+      ['Kodály', 'Canto, solfeo (Do-Re-Mi) y sílabas rítmicas (ta, ti-ti). Lo que se canta se entiende.', 'Ritmo con sílabas y entrenamiento de oído.'],
+      ['Orff', 'Hacer música jugando: cuerpo, percusión, improvisación con pocas notas (pentatónica).', 'Pentatónica en el teclado e improvisación libre.'],
+      ['Dalcroze', 'El cuerpo siente el pulso, el compás y la altura antes que los dedos.', 'Agudo/grave con movimiento y metrónomo para caminar el pulso.'],
+      ['Faber / Alfred / Bastien', 'Métodos graduados: posiciones de 5 dedos, lectura por intervalos y repertorio motivador por niveles.', 'Ruta por etapas, posiciones de Do y Sol, lectura por niveles.'],
+      ['Hanon, Czerny, Bach', 'Técnica sistemática y repertorio formativo para adolescentes y jóvenes.', 'Metrónomo, escalas con digitación y Minueto en Sol.'],
+    ];
+    v.innerHTML = `<div class="wrap guide" style="max-width:900px"><h1>Guía del profesor</h1>
+      <p>Esta app sigue una idea simple: <b>primero el oído y el cuerpo, luego la lectura, siempre con constancia diaria</b>. Combina los grandes métodos de enseñanza del piano y los adapta a cada edad.</p>
+      <h2>Las cinco etapas</h2>
+      <div class="card age-steps">${STAGES.map((s) => `<div class="st"><b>${esc(s.ages)}</b><i style="background:${s.color};width:${30 + s.min}%">${esc(s.n)} · ${s.min} min/día</i></div>`).join('')}</div>
+      ${STAGES.map((s) => `<details><summary>${esc(s.ages)} · ${esc(s.n)}</summary><p>${esc(s.d)}</p><ul>${s.goals.map((g) => `<li>${esc(g)}</li>`).join('')}</ul></details>`).join('')}
+      <h2>Métodos que inspiran la app</h2>
+      <div class="method">${methods.map(([n, d, a]) => `<div class="card"><h3>${n}</h3><p>${d}</p><p class="small mute"><b>En la app:</b> ${a}</p></div>`).join('')}</div>
+      <h3>Postura (todas las edades)</h3><ul><li>Banco a una altura en que los antebrazos queden paralelos al suelo; codos un poco por delante del cuerpo.</li><li>Sentarse en la mitad delantera del banco; pies apoyados (en un cajón si no llegan).</li><li>Dedos curvos, tocar con la yema, muñeca alineada y suelta.</li><li>Hombros abajo. Si algo duele, se para.</li></ul>
+      <h3>Cómo estructurar la práctica</h3><ol><li><b>Calentamiento</b> (10%): 5 dedos, escalas lentas.</li><li><b>Técnica</b> (20%): escala/arpegio del día, con metrónomo.</li><li><b>Lectura</b> (15%): algo nuevo y sencillo cada día.</li><li><b>Repertorio</b> (45%): por secciones; lo difícil primero, lento.</li><li><b>Juego o improvisación</b> (10%): terminar con algo que guste.</li></ol>
+      <h3>Practicar juntos con la app</h3><ul><li>Pon el celular en el atril, a 30–80 cm del piano, en una sala tranquila.</li><li>Si la app no detecta bien, sube la sensibilidad en Ajustes o acerca el celular. Con piano digital, el cable MIDI es lo más preciso.</li><li>Para niños pequeños usa el modo <b>Aprender</b> (espera cada nota) y la opción «cualquier octava».</li><li>Cada alumno tiene su perfil: el adulto también puede aprender.</li></ul>
+      <h3>Cómo corregir</h3><ul><li>Primero lo bueno, luego <b>una sola</b> cosa a mejorar, y termina con ánimo.</li><li>Error repetido = tempo demasiado rápido: bajar al 60–70%.</li><li>Regla de las 3 veces: una sección está aprendida cuando sale bien 3 veces seguidas.</li><li>Frecuencia antes que duración: 15 minutos diarios valen más que 2 horas el sábado.</li></ul>
+      <h3>Señales para avanzar de etapa</h3><ul><li>Logra 3 estrellas en las canciones de su etapa en modo Desafío.</li><li>Lee las notas de su nivel con 16/20 aciertos.</li><li>Mantiene el pulso con el metrónomo sin acelerar.</li></ul></div>`;
+  };
+
+  // ───────────────────────── AJUSTES ─────────────────────────
+  routes.ajustes = (v) => {
+    const s = S.settings;
+    v.innerHTML = `<div class="wrap" style="max-width:720px"><h1>Ajustes</h1><div class="card" style="display:grid;gap:12px">
+      <label class="f">Nombres de las notas ${seg('anames', [['sol', 'Do – Re – Mi'], ['en', 'C – D – E']], s.names)}</label>
+      <label class="switch">Colores por nota (ayuda a los más pequeños) <input type="checkbox" id="acol" ${s.colors ? 'checked' : ''}></label>
+      <label class="switch">Aceptar notas en cualquier octava <input type="checkbox" id="aoct" ${s.octaveFree ? 'checked' : ''}></label>
+      <label class="f">Sensibilidad del micrófono<input type="range" id="asens" min="0" max="1" step="0.05" value="${s.sens}"></label>
+      <label class="f"><span>Compensación de retardo del micrófono: <b id="alatv">${Math.round(s.latency * 1000)} ms</b></span><input type="range" id="alat" min="0" max="0.2" step="0.01" value="${s.latency}"></label>
+      <label class="f">Volumen de la app<input type="range" id="avol" min="0" max="1" step="0.05" value="${s.volume}"></label>
+      <button class="btn" id="amic" type="button">${ICON.mic} Probar micrófono</button><div class="bar"><i id="amicl" style="width:0;background:var(--ok)"></i></div></div>
+      <h2 style="margin-top:24px">Instalar en el celular</h2><div class="card"><p><b>Android (Chrome):</b> menú ⋮ → <i>Instalar aplicación</i> o <i>Agregar a pantalla principal</i>.</p><p><b>iPhone / iPad (Safari):</b> botón Compartir → <i>Agregar a pantalla de inicio</i>.</p><p class="mute small" style="margin:0">Funciona sin internet una vez instalada. Los datos de los alumnos quedan solo en este dispositivo.</p></div>
+      <h2 style="margin-top:24px">Datos</h2><div class="card"><button class="btn ghost" id="areset" type="button">Borrar todos los datos de este celular</button></div></div>`;
+    onSeg(v, 'anames', (x) => { s.names = x; save(); });
+    $('#acol', v).onchange = (e) => { s.colors = e.target.checked; save(); };
+    $('#aoct', v).onchange = (e) => { s.octaveFree = e.target.checked; save(); };
+    $('#asens', v).oninput = (e) => { s.sens = Number(e.target.value); save(); };
+    $('#alat', v).oninput = (e) => { s.latency = Number(e.target.value); $('#alatv', v).textContent = Math.round(s.latency * 1000) + ' ms'; save(); };
+    $('#avol', v).oninput = (e) => { s.volume = Number(e.target.value); if (A.out) A.out.gain.value = s.volume; save(); };
+    let off = () => {};
+    $('#amic', v).onclick = async () => {
+      if (Ear.on) { off(); Ear.stop(); $('#amic', v).innerHTML = `${ICON.mic} Probar micrófono`; return; }
+      try { await Ear.start(); off = Ear.sub((e) => { if (e.type === 'frame') $('#amicl', v).style.width = Math.round(e.level * 100) + '%'; else toast('Oí ' + nmo(e.midi)); }); $('#amic', v).innerHTML = `${ICON.stop} Detener prueba`; } catch (err) { toast(inputError('mic', err)); }
+    };
+    $('#areset', v).onclick = () => sheet(`<h2>¿Borrar todo?</h2><p>Se eliminarán todos los alumnos y su progreso en este celular.</p><div class="row"><button class="btn pri" id="arok" type="button">Borrar</button><button class="btn" data-close type="button">Cancelar</button></div>`, (c, close) => { $('#arok', c).onclick = () => { S = defaults(); save(); close(); renderWho(); go('inicio'); }; });
+    return () => { off(); Ear.stop(); };
+  };
+
+  // ───────────────────────── Inicio de la app ─────────────────────────
+  $('#who').onclick = whoSheet;
+  renderWho();
+  Practice.init();
+  addEventListener('hashchange', render);
+  render();
+  if (!S.welcomed && !S.profiles.length) {
+    sheet(`<h2>Bienvenido a Piano Arrayán</h2><p>Un profesor de piano de bolsillo para niños desde los 3 años, jóvenes y adultos. Crea un perfil para cada alumno y la app adaptará las lecciones a su edad.</p>
+      <div class="row"><button class="btn pri big" id="wnew" type="button">Crear alumno</button><button class="btn ghost" id="wskip" type="button">Probar como invitado</button></div>`,
+    (c, close) => { $('#wnew', c).onclick = () => { close(); profileForm(); }; $('#wskip', c).onclick = () => { S.welcomed = true; save(); close(); }; });
+  }
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
