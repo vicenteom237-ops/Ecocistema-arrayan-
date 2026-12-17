@@ -1,5 +1,5 @@
 // Service worker de Piano Arrayán: la app funciona sin conexión una vez instalada.
-const CACHE = 'piano-arrayan-v2';
+const CACHE = 'piano-arrayan-v3';
 const SHELL = ['./', './index.html', './piano.css', './piano.js', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (e) => {

@@ -156,6 +156,8 @@ async function handlePianoIA(req, res) {
 const PIANO_HEADERS = {
   ...SECURITY_HEADERS,
   'Permissions-Policy': 'camera=(), microphone=(self), midi=(self), geolocation=()',
+  // El Profe IA puede conectarse a Claude con la clave propia del usuario
+  'Content-Security-Policy': SECURITY_HEADERS['Content-Security-Policy'].replace("connect-src 'self'", "connect-src 'self' https://api.anthropic.com"),
 };
 
 function serveStatic(req, res, url) {
